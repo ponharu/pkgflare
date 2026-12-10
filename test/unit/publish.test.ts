@@ -13,7 +13,9 @@ function scenario(
     length: 3,
     shasum: "sha1",
     integrity: "sha512-value",
-    complete: async () => ({ size: 3 }) as R2Object,
+    complete: async () => {
+      throw new Error("Reconciliation must not complete an upload");
+    },
     abort: async () => undefined,
   };
   const database = {

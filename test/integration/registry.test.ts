@@ -914,7 +914,9 @@ describe("publish and install protocol", () => {
       abort: async () => {
         aborted = true;
       },
-      complete: async () => ({ size: 0 }) as R2Object,
+      complete: async () => {
+        throw new Error("Aborted upload must not be completed");
+      },
     } as R2MultipartUpload;
     const bucket = {
       createMultipartUpload: async () => upload,
@@ -961,7 +963,9 @@ describe("publish and install protocol", () => {
         return { partNumber, etag: `etag-${String(partNumber)}` };
       },
       abort: async () => undefined,
-      complete: async () => ({ size: bytes.byteLength }) as R2Object,
+      complete: async () => {
+        throw new Error("Aborted upload must not be completed");
+      },
     } as R2MultipartUpload;
     const bucket = {
       createMultipartUpload: async () => upload,
@@ -1008,7 +1012,7 @@ describe("publish and install protocol", () => {
         uploadId: `upload-${String(++attempts)}`,
         uploadPart: async (partNumber: number) => ({ partNumber, etag: "etag" }),
         abort: async () => undefined,
-        complete: async () => ({ size: 1 }) as R2Object,
+        complete: async () => ({ size: 1 }),
       }),
       delete: async () => {
         deleted = true;
