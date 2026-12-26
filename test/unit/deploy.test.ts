@@ -94,7 +94,10 @@ function provisioningRunner(
       state.r2_buckets = [{ binding: "PKGFLARE_BUCKET", bucket_name: "acme-registry-packages" }];
       await writeFile(stateFile, `${JSON.stringify(state, null, 2)}\n`);
     }
-    if (argumentsArray[0] === "deploy") return result("https://acme-registry.example.workers.dev");
+    if (argumentsArray[0] === "deploy")
+      return result(
+        "https://other.example.workers.dev https://preview-acme-registry.example.workers.dev https://acme-registry.example.workers.dev",
+      );
     return result();
   };
 }
@@ -246,6 +249,7 @@ describe("deploy", () => {
       assetsDirectory: resolve("dist"),
     });
     expect(first.registryUrl).toBe("https://acme-registry.example.workers.dev");
+    expect(first.newWorkersDevRoute).toBe(true);
     expect(first.scopes).toEqual(["@acme"]);
     expect(firstCommands.map((command) => command.slice(0, 3))).toEqual([
       ["whoami", "--json"],
@@ -272,11 +276,12 @@ describe("deploy", () => {
     });
 
     const secondCommands: string[][] = [];
-    await deploy({
+    const second = await deploy({
       cwd,
       runner: provisioningRunner(cwd, secondCommands),
       assetsDirectory: resolve("dist"),
     });
+    expect(second.newWorkersDevRoute).toBe(false);
     expect(secondCommands.map((command) => command[0])).toEqual(["d1", "deploy"]);
     expect(secondCommands[0]?.slice(0, 3)).toEqual(["d1", "migrations", "apply"]);
   });

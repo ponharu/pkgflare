@@ -261,3 +261,32 @@ it("blocks upload if cf reports a failed migration with a zero exit status", asy
   ).rejects.toThrow("migration success");
   expect(runner).toHaveBeenCalledTimes(4);
 });
+
+it("retries one temporary Worker lookup failure and never treats an outage as absence", async () => {
+  const outage = {
+    exitCode: 1,
+    stdout: "",
+    stderr: 'notice\n{"error":{"kind":"api","status":503,"message":"private"}}',
+  };
+  const run = vi
+    .fn<CommandRunner>()
+    .mockResolvedValueOnce(outage)
+    .mockResolvedValueOnce(absent)
+    .mockResolvedValue(outage);
+  const client = cfClient(run, ".", "state.json", account);
+  expect(await client.workerExists("worker")).toBe(false);
+  await expect(client.workerExists("worker")).rejects.toThrow("HTTP 503");
+  expect(run).toHaveBeenCalledTimes(4);
+});
+it.each([403, 404])("does not retry or accept an ambiguous HTTP %i", async (status) => {
+  const run = vi.fn<CommandRunner>().mockResolvedValue({
+    ...absent,
+    stderr: JSON.stringify({
+      error: { kind: "api", status, errors: [{ code: 10007 }, { code: 10090 }] },
+    }),
+  });
+  await expect(cfClient(run, ".", "state.json", account).workerExists("worker")).rejects.toThrow(
+    "HTTP " + status,
+  );
+  expect(run).toHaveBeenCalledTimes(1);
+});

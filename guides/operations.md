@@ -34,7 +34,7 @@ Without `hostname`, use the `workers.dev` URL printed by deploy. The account mus
 
 ## Deploy with Cloudflare CLI
 
-The default is `--cli wrangler`. To use the experimental Cloudflare CLI client, authenticate with `npx cf@1.2.0 auth login` or provide `CLOUDFLARE_API_TOKEN`. Set `accountId` in the registry configuration when account discovery is unavailable or ambiguous. The packaged client runs non-interactively and uses the selected account for every resource operation.
+Both `--cli cf` and `--cli wrangler` are supported. Wrangler remains the default. For Cloudflare CLI 1.2.0, authenticate with `npx cf@1.2.0 auth login` or provide `CLOUDFLARE_API_TOKEN`. Set `accountId` in the registry configuration when account discovery is unavailable or ambiguous. The packaged client runs non-interactively and uses the selected account for every resource operation.
 
 For a registry using Secret tokens, prepare the untracked [Secrets file](#ci-deployment-and-updates) described below. Supply it on the initial deployment. For GitHub OIDC alone, omit the file.
 
@@ -45,6 +45,8 @@ npx pkgflare deploy --cli cf --secrets-file .secrets.env
 The client applies pending migrations to the saved D1 database ID. It packages the Worker and its bindings in a temporary [Build Output](https://developers.cloudflare.com/cf/projects/) directory, then runs `cf deploy --prebuilt --no-provision`. No project migration is required. Treat a failed deployment as potentially partial. Check the account and saved resource IDs before retrying with the same client. The CLI never switches clients on failure. If Cloudflare reports a conflict, review any dashboard changes and active traffic split before retrying. pkgflare does not pass `--force` to override them.
 
 To switch clients, keep both state files in the same deployment project, verify credentials for the same account, and select `--cli wrangler` or `--cli cf` on the next deployment. Check the registry URL and use a read token to verify a known package after switching. Do not run both clients concurrently.
+
+For named profiles, set `CLOUDFLARE_AUTH_PROFILE` for the command. Each CLI has its own login and profile store. Confirm that both profiles select the intended account before switching.
 
 ## Deployment state
 
@@ -143,6 +145,16 @@ Before reopening a restored registry, verify that every restored version's `tarb
 Failed publishing may leave unreachable objects. Automatic orphan collection is not implemented. Do not apply age-based deletion to the whole bucket: old referenced tarballs remain valid indefinitely. Listing an object without a current D1 reference is also insufficient proof that it is safe to delete while publishing is active.
 
 ## Troubleshooting
+
+A new `workers.dev` route may briefly return 404 after a successful upload. The CLI checks the new endpoint for up to 30 seconds. The check covers only the deploying machine. Other networks may briefly see 404. A warning preserves the successful exit code, so a CI job that immediately publishes should also verify availability from its own runner. If availability is unconfirmed, keep the saved state and check the endpoint from the publishing environment.
+
+```sh
+curl -I https://acme-registry.example.workers.dev/-/ping
+```
+
+Replace the hostname before running the command. An unauthenticated registry returns 401 with an `x-pkgflare-request-id` header. A 404 without this header may indicate that the route is still propagating. Check the registry URL and try the read again before publishing. After an ambiguous publish failure, check the version with `npm view` before retrying.
+
+If a newly published version appears in metadata but the package manager reports no available versions, check the client's minimum release age policy.
 
 | Symptom                 | What to check                                                                                              |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------- |

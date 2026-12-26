@@ -104,6 +104,7 @@ it("shows Secret registration only for configured bindings and keeps OIDC client
     stateFile: join(cwd, ".pkgflare", "wrangler.json"),
     scopes: ["@acme"],
     registryUrl: "https://registry.example",
+    newWorkersDevRoute: false,
     secretBindings: [],
   };
   const oidc = deploymentSummary(result, cwd);

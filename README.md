@@ -249,7 +249,7 @@ pkgflare token generate
 pkgflare auth github --audience <audience>
 ```
 
-Deployment defaults to Wrangler. To opt into the packaged Cloudflare CLI 1.2.0, use `npx pkgflare deploy --cli cf`. Both clients share the same deployment state. See [Deploy with Cloudflare CLI](./guides/operations.md#deploy-with-cloudflare-cli) for login, Secrets and switching clients.
+Deployment supports Wrangler (the default) and Cloudflare CLI 1.2.0. To use the packaged Cloudflare CLI, run `npx pkgflare deploy --cli cf`. Both clients share the same deployment state. See [Deploy with Cloudflare CLI](./guides/operations.md#deploy-with-cloudflare-cli) for login, Secrets and switching clients.
 
 Use `npx pkgflare` to invoke the installed binary. `--help` or `-h` displays usage without executing a command. Unknown options, extra arguments, repeated options, and missing option values are rejected. `deploy` does not support `--dry-run`.
 

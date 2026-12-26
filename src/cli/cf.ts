@@ -5,9 +5,10 @@ import {
 } from "@cloudflare/build-output-utils";
 import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import type { DeploymentClient, DeploymentState } from "./deployment-client.js";
-import { commandFailure, parseCommandJson, type CommandRunner } from "./runner.js";
+import { cfFailure, commandFailure, parseCommandJson, type CommandRunner } from "./runner.js";
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -164,27 +165,31 @@ export function cfClient(
       }
     },
     async workerExists(name) {
-      const result = await run(["workers", "versions", "list", "--worker", name], {
-        ...options,
-        allowFailure: true,
-      });
-      if (result.exitCode === 0) return true;
-      const last = stripVTControlCharacters(result.stderr).trim().split("\n").at(-1);
-      if (last?.startsWith("{")) {
-        const error = record(record(parseCommandJson(last)).error);
+      const args = ["workers", "versions", "list", "--worker", name];
+      for (let attempt = 0; ; attempt++) {
+        const result = await run(args, { ...options, allowFailure: true });
+        if (result.exitCode === 0) return true;
+        const failure = cfFailure(result.stderr);
         if (
-          error.kind === "api" &&
-          error.status === 404 &&
-          Array.isArray(error.errors) &&
-          error.errors.length === 1 &&
-          (record(error.errors[0]).code === 10007 || record(error.errors[0]).code === 10090)
+          failure?.api &&
+          failure.status === 404 &&
+          failure.singleError &&
+          (failure.code === 10007 || failure.code === 10090)
         )
           return false;
+        if (
+          attempt === 0 &&
+          failure?.api &&
+          failure.status !== undefined &&
+          [502, 503, 504].includes(failure.status)
+        ) {
+          await delay(1000);
+          continue;
+        }
+        throw new Error(
+          "Unable to verify the Worker. " + commandFailure("cf", args, result).message,
+        );
       }
-      throw new Error(
-        "Unable to verify the Worker. " +
-          commandFailure("cf", ["workers", "versions", "list"], result).message,
-      );
     },
     async createD1(name) {
       const result = await run(["d1", "create", "--name", name], options);

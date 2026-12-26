@@ -1,3 +1,4 @@
+import { checkNewRoute } from "./cli/registry-ready.js";
 import { randomBytes } from "node:crypto";
 import { open } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -71,6 +72,8 @@ async function main(arguments_: string[]): Promise<void> {
       ...(secretsFile === undefined ? {} : { secretsFile }),
       adoptExisting,
     });
+    if (result.newWorkersDevRoute)
+      await checkNewRoute(result.registryUrl, (message) => process.stderr.write(message + "\n"));
     process.stdout.write(deploymentSummary(result, process.cwd(), cli));
     return;
   }
