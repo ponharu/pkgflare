@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { deploymentSummary } from "../../src/cli/deploy-summary.js";
 
 const cli = resolve("dist/cli.js");
 let cwd: string;
@@ -94,4 +95,21 @@ describe("CLI argument validation", () => {
     expect(generated.status).toBe(0);
     expect(generated.stdout).toMatch(/^[A-Za-z0-9_-]{43}\n$/);
   });
+});
+
+it("shows Secret registration only for configured bindings and keeps OIDC client setup", () => {
+  const result = {
+    stateFile: join(cwd, ".pkgflare", "wrangler.json"),
+    scopes: ["@acme"],
+    registryUrl: "https://registry.example",
+    secretBindings: [],
+  };
+  const oidc = deploymentSummary(result, cwd);
+  expect(oidc).not.toContain("Register each token");
+  expect(oidc).not.toContain("secret put");
+  expect(oidc).toContain("@acme:registry=https://registry.example");
+  expect(oidc).toContain("//registry.example/:_authToken=${NPM_TOKEN}");
+  const mixed = deploymentSummary({ ...result, secretBindings: ["READ_TOKEN"] }, cwd);
+  expect(mixed).toContain("Register each token");
+  expect(mixed).toContain("npx wrangler secret put READ_TOKEN --config");
 });

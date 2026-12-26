@@ -16,6 +16,7 @@ export interface GitHubOidcSubjectConfig {
 }
 
 export interface GitHubOidcConfig {
+  logDenials?: boolean;
   audience: string;
   subjects: readonly GitHubOidcSubjectConfig[];
 }
@@ -46,6 +47,7 @@ export interface NormalizedConfig {
       permissions: Permission[];
     }>;
     githubOidc?: {
+      logDenials?: boolean;
       audience: string;
       subjects: Array<{
         repositoryId: string;
@@ -116,6 +118,9 @@ function normalizeGithubOidc(
 ): NormalizedConfig["auth"]["githubOidc"] {
   if (!isObject(value) || typeof value.audience !== "string") {
     throw new Error("githubOidc must define an audience and trusted subjects");
+  }
+  if (value.logDenials !== undefined && typeof value.logDenials !== "boolean") {
+    throw new Error("githubOidc logDenials must be a boolean");
   }
   if (!audiencePattern.test(value.audience)) {
     throw new Error("githubOidc audience must be 1-256 printable ASCII characters");
@@ -189,7 +194,11 @@ function normalizeGithubOidc(
       packages,
     };
   });
-  return { audience: value.audience, subjects };
+  return {
+    audience: value.audience,
+    subjects,
+    ...(value.logDenials === undefined ? {} : { logDenials: value.logDenials }),
+  };
 }
 
 export function normalizeConfig(value: unknown): NormalizedConfig {
