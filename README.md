@@ -14,21 +14,23 @@ Publish, inspect, and install packages with familiar npm commands. pkgflare prov
 
 [Get started](#get-started) · [Compatibility](#compatibility) · [Authentication](#authentication) · [Operations](#operations)
 
-pkgflare serves private packages under your configured scopes. Public dependencies continue to use the client's default registry. It does not provide a hosted service, web UI, npmjs.org proxy, user database, or team model.
+Use pkgflare when you want to keep private packages under your own scopes (such as `@acme`) in Cloudflare and fetch public dependencies from your usual registry. It does not provide a hosted service, web UI, npmjs.org proxy, user database, or team model.
 
 ## Get started
 
-You need Node.js 22 or later and a Cloudflare account with Workers, D1, and R2 available. The steps below use npm and Bash or Zsh.
+Choose a task below, or follow all four steps using the three directories below to publish and run a sample package. The examples use npm and Bash or Zsh.
 
-Use three separate directories:
-
-| Project         | Purpose                           | Credential              |
-| --------------- | --------------------------------- | ----------------------- |
-| `acme-registry` | Configure and deploy the registry | Wrangler authentication |
-| `acme-example`  | Publish `@acme/example`           | Publish token           |
-| `acme-app`      | Install and use `@acme/example`   | Read token              |
+| Task                                                | Example directory | What you need                                     |
+| --------------------------------------------------- | ----------------- | ------------------------------------------------- |
+| [Set up a registry](#1-configure-the-registry)      | `acme-registry`   | Cloudflare account and Wrangler login             |
+| [Publish a package](#3-publish-a-package)           | `acme-example`    | Registry URL, scope, and publish token            |
+| [Install a package](#4-install-and-use-the-package) | `acme-app`        | Registry URL, scoped package name, and read token |
 
 ### 1. Configure the registry
+
+You need Node.js 22 or later and a Cloudflare account with Workers, D1, and R2 enabled. For the default URL, configure a `workers.dev` subdomain first.
+
+Workers and D1 have free plans. To enable R2, complete checkout with a valid payment method. Usage beyond the R2 free tier incurs charges. See [costs and setup](./guides/operations.md#costs-and-setup) before deploying and [remove a trial registry](./guides/operations.md#remove-a-trial-registry) when you finish testing.
 
 Create a dedicated, private deployment project:
 
@@ -71,7 +73,7 @@ In `acme-registry`, run:
 npx pkgflare deploy
 ```
 
-This creates the D1 database and R2 bucket, applies migrations, deploys the Worker, and prints the registry URL and Secret registration commands. Requests require a registered token before they can succeed.
+This creates the D1 database and R2 bucket, applies migrations, deploys the Worker, and prints the Secret registration commands. When pkgflare detects the registry URL, it also prints the URL and a ready-to-copy `.npmrc` snippet. Share the snippet with publishers and consumers. Requests require a registered token before they can succeed.
 
 Run the following command twice to generate separate read and publish tokens. Save each value in your password manager:
 
@@ -90,14 +92,16 @@ Keep token values out of source files and Git. Commit the configuration, lockfil
 
 ### 3. Publish a package
 
-In a new terminal, create the package project:
+Get the registry URL, scope, and a publish token from the registry administrator. For the walkthrough, use the values from [deployment](#2-deploy-and-register-tokens).
+
+In a new terminal, open your package directory or create one for the sample:
 
 ```sh
 mkdir acme-example
 cd acme-example
 ```
 
-Create `.npmrc` using the registry URL printed by deploy. Replace the example hostname on **both** lines, and use the scope from your registry configuration:
+Add the `.npmrc` snippet from deployment to the project's `.npmrc`, or adapt these lines. Replace `@acme` with your scope and the example hostname on **both** lines with your registry host. Keep `${NPM_TOKEN}` literal:
 
 ```ini
 @acme:registry=https://acme-registry.example.workers.dev
@@ -112,6 +116,9 @@ read -r -s NPM_TOKEN
 printf '\n'
 export NPM_TOKEN
 ```
+
+<details>
+<summary>Creating the sample package? Add these two files.</summary>
 
 Create `package.json`. Replace `@acme` if you configured a different scope:
 
@@ -131,18 +138,22 @@ Create `index.js`:
 export const greeting = "Hello from pkgflare";
 ```
 
-Publish and inspect the package:
+</details>
+
+Before publishing, check that the scope in `package.json` matches the one in `.npmrc`. Publish and inspect the package, substituting your full package name:
 
 ```sh
 npm publish
 npm view @acme/example
 ```
 
-`npm view` should report version `1.0.0`. Every publish needs a new version. Do not set `"private": true` in the package manifest: npm uses that field to prevent publication to any registry.
+For the sample, `npm view` should report version `1.0.0`. Every publish needs a new version. Do not set `"private": true` in the package manifest: npm uses that field to prevent publication to any registry.
 
 ### 4. Install and use the package
 
-In another terminal, create a consumer project:
+Get the registry URL, full package name (such as `@acme/example`), and a read token from the registry administrator.
+
+In a new terminal, open your app directory or create a sample app:
 
 ```sh
 mkdir acme-app
@@ -150,7 +161,14 @@ cd acme-app
 npm init -y
 ```
 
-Copy the package project's `.npmrc` into `acme-app`. Set `NPM_TOKEN` to the **read** token:
+Add the registry's settings to your app's `.npmrc`. Use the snippet from your administrator or replace `@acme` and **both** hostnames below. Keep `${NPM_TOKEN}` literal:
+
+```ini
+@acme:registry=https://acme-registry.example.workers.dev
+//acme-registry.example.workers.dev/:_authToken=${NPM_TOKEN}
+```
+
+Set `NPM_TOKEN` to the **read** token without saving it in your shell history:
 
 ```sh
 printf 'Read token: '
@@ -159,10 +177,15 @@ printf '\n'
 export NPM_TOKEN
 ```
 
-Install the package and run its exported code. Use your configured scope in both commands:
+Install your package using its full name:
 
 ```sh
 npm install @acme/example
+```
+
+If you published the [sample package](#3-publish-a-package), run its exported code using the same package name:
+
+```sh
 node --input-type=module -e 'import { greeting } from "@acme/example"; console.log(greeting)'
 ```
 

@@ -2,6 +2,14 @@
 
 Run deployment commands in the private project that installs `@ponharu/pkgflare`. Package publication and installation happen in separate projects.
 
+## Costs and setup
+
+Only the registry operator needs a Cloudflare account. Publishers and consumers use the registry URL and their own credentials.
+
+- [Workers Free](https://developers.cloudflare.com/workers/platform/pricing/) includes limited requests and CPU time. Check [Worker limits](https://developers.cloudflare.com/workers/platform/limits/) against the packages you plan to publish.
+- [D1](https://developers.cloudflare.com/d1/platform/pricing/) includes free storage and daily read and write allowances. On Workers Free, exceeding a daily allowance can block registry operations until the limit resets.
+- [Enable R2](https://developers.cloudflare.com/r2/get-started/) by completing checkout with a [valid payment method](https://developers.cloudflare.com/billing/understand/billing-policy/). [R2 Standard pricing](https://developers.cloudflare.com/r2/pricing/) includes monthly allowances for storage and operations. Usage beyond those allowances incurs charges.
+
 ## Cloudflare authentication and domains
 
 Cloudflare deployment credentials manage infrastructure. Registry read and publish tokens authenticate npm clients. They are separate credentials: never put a Cloudflare API token in `.npmrc`.
@@ -80,6 +88,17 @@ npx pkgflare deploy --adopt-existing
 ```
 
 Adoption permits applying migrations and deploying over existing resources; it does not import or validate arbitrary registry data. Use it only for resources intended for this pkgflare deployment. A successful Worker creation whose result was lost can also require adoption on retry. Saved D1 and R2 identifiers are reused.
+
+## Remove a trial registry
+
+Deleting the deployment directory leaves the Cloudflare resources running. To retire a disposable registry, stop any deployment workflows and compare the account, Worker name, D1 database ID, and R2 bucket name in `.pkgflare/wrangler.json` with the Cloudflare dashboard. The names below assume the default example configuration.
+
+**Deleting the database and bucket destroys package metadata and archives.** Stop if any resource is shared or its ownership is unclear. [Back up](#backups-and-restoration) any data you need to keep.
+
+1. In Workers & Pages, select the trial Worker (`acme-registry`) and delete it to stop registry traffic.
+2. In D1, select the trial database (`acme-registry-metadata`), verify its ID, and delete it.
+3. In R2, select the trial bucket (`acme-registry-packages`). [Empty the bucket and then delete it](https://developers.cloudflare.com/r2/buckets/delete-buckets/).
+4. Remove trial tokens from secret stores and the trial registry entries from project `.npmrc` files. Clear `NPM_TOKEN` in each trial shell with `unset NPM_TOKEN`.
 
 ## Rotate tokens
 
