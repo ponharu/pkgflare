@@ -53,4 +53,4 @@ The release job uses GitHub-hosted runners, Node.js 24, and the locked semantic-
 
 Runtime dependencies use exact versions. Root `overrides` keep older development-tool dependencies on patched versions, but overrides are not inherited by consumers of the published package. Package verification installs the published archive in a fresh project and checks CLI startup and Worker bundling.
 
-Renovate keeps routine updates behind the release-age gate and creates security-update PRs without that delay or dependency-dashboard approval. Dependency updates require successful checks and a manual merge.
+Renovate waits seven days after a release before opening an update PR, including for security fixes. It groups routine minor and patch updates. Security fixes bypass dashboard approval. Bun applies the same waiting period when resolving new dependencies during lockfile maintenance. Dependency updates require successful checks and a manual merge.

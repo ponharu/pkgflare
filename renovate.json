@@ -2,11 +2,12 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended",
-    ":dependencyDashboard",
+    "group:allNonMajor",
     ":approveMajorUpdates",
     "helpers:pinGitHubActionDigests"
   ],
   "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
   "packageRules": [
     {
       "description": "Require human approval before merging dependency updates",
@@ -21,7 +22,7 @@
   ],
   "vulnerabilityAlerts": {
     "enabled": true,
-    "minimumReleaseAge": "0 days",
+    "minimumReleaseAge": "7 days",
     "dependencyDashboardApproval": false,
     "automerge": false
   },
