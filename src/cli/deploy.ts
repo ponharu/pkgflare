@@ -45,6 +45,7 @@ export interface DeployOptions {
 
 export interface DeployResult {
   registryUrl: string | null;
+  newWorkersDevRoute: boolean;
   stateFile: string;
   secretBindings: string[];
   scopes: string[];
@@ -236,7 +237,8 @@ async function ensureResources(
 
 function deploymentUrl(output: string, config: NormalizedConfig): string | null {
   if (config.hostname !== undefined) return `https://${config.hostname}`;
-  return output.match(/https:\/\/[^\s]+\.workers\.dev\b/)?.[0] ?? null;
+  const urls = output.match(/https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev(?![a-z0-9.-])/gu);
+  return urls?.find((url) => url.startsWith("https://" + config.name + ".")) ?? null;
 }
 
 export async function deploy(options: DeployOptions): Promise<DeployResult> {
@@ -294,6 +296,7 @@ export async function deploy(options: DeployOptions): Promise<DeployResult> {
     await writeWorkerOwnership(ownershipFile, state.name, accountId);
   return {
     registryUrl: deploymentUrl(output, config),
+    newWorkersDevRoute: !ownsWorker && !adoptedWorker && config.hostname === undefined,
     stateFile,
     secretBindings: config.auth.tokens.map((token) => token.binding),
     scopes: config.scopes,

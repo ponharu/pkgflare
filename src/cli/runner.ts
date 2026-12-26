@@ -70,21 +70,38 @@ export function createCommandRunner(cwd: string, entry: string, cli: string): Co
   };
 }
 
+// cf may emit progress before its final JSON error. Never expose arbitrary output.
+export function cfFailure(stderr: string) {
+  try {
+    const last = stripVTControlCharacters(stderr).trim().split("\n").at(-1);
+    const payload = JSON.parse(last ?? "") as {
+      error?: { kind?: unknown; status?: unknown; errors?: Array<{ code?: unknown }> };
+    };
+    const error = payload?.error;
+    const status = error?.status;
+    const errors = error?.errors;
+    const code = Array.isArray(errors) ? errors[0]?.code : undefined;
+    return {
+      singleError: Array.isArray(errors) && errors.length === 1,
+      api: error?.kind === "api",
+      status:
+        typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599
+          ? status
+          : undefined,
+      code: typeof code === "number" && Number.isSafeInteger(code) ? code : undefined,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export function commandFailure(cli: string, args: readonly string[], result: CommandResult): Error {
   const stderr = stripVTControlCharacters(result.stderr);
-  let apiCode: number | undefined;
-  if (cli === "cf") {
-    try {
-      const last = stderr.trim().split("\n").at(-1);
-      const payload = JSON.parse(last ?? "") as { error?: { errors?: Array<{ code?: number }> } };
-      const value = payload?.error?.errors?.[0]?.code;
-      if (typeof value === "number" && Number.isSafeInteger(value)) apiCode = value;
-    } catch {
-      // A plain CLI error may contain input values. Only expose recognized hints.
-    }
-  }
-  const code = apiCode ?? /\[code: (\d{1,10})\]/u.exec(stderr)?.[1];
-  const detail = code ? ` (Cloudflare code ${code})` : "";
+  const failure = cli === "cf" ? cfFailure(stderr) : undefined;
+  const code = failure?.code ?? /\[code: (\d{1,10})\]/u.exec(stderr)?.[1];
+  const detail =
+    (failure?.status ? ` (HTTP ${failure.status})` : "") +
+    (code ? ` (Cloudflare code ${code})` : "");
   const operation = args
     .slice(
       0,
