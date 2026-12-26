@@ -2,6 +2,14 @@
 
 Run deployment commands in the private project that installs `@ponharu/pkgflare`. Package publication and installation happen in separate projects.
 
+## Costs and setup
+
+Only the registry operator needs a Cloudflare account. Publishers and consumers use the registry URL and their own credentials.
+
+- [Workers Free](https://developers.cloudflare.com/workers/platform/pricing/) includes limited requests and CPU time. Check [Worker limits](https://developers.cloudflare.com/workers/platform/limits/) against the packages you plan to publish.
+- [D1](https://developers.cloudflare.com/d1/platform/pricing/) includes free storage and daily read and write allowances. On Workers Free, exceeding a daily allowance can block registry operations until the limit resets.
+- [Enable R2](https://developers.cloudflare.com/r2/get-started/) by completing checkout with a [valid payment method](https://developers.cloudflare.com/billing/understand/billing-policy/). [R2 Standard pricing](https://developers.cloudflare.com/r2/pricing/) includes monthly allowances for storage and operations. Usage beyond those allowances incurs charges.
+
 ## Cloudflare authentication and domains
 
 Cloudflare deployment credentials manage infrastructure. Registry read and publish tokens authenticate npm clients. They are separate credentials: never put a Cloudflare API token in `.npmrc`.
@@ -81,6 +89,20 @@ npx pkgflare deploy --adopt-existing
 
 Adoption permits applying migrations and deploying over existing resources; it does not import or validate arbitrary registry data. Use it only for resources intended for this pkgflare deployment. A successful Worker creation whose result was lost can also require adoption on retry. Saved D1 and R2 identifiers are reused.
 
+## Remove a trial registry
+
+Deleting the deployment directory leaves the Cloudflare resources running. To retire a disposable registry, stop any deployment workflows and compare the account, Worker name, D1 database ID, and R2 bucket name in `.pkgflare/wrangler.json` with the Cloudflare dashboard. The names below assume the default example configuration.
+
+**Deleting the database and bucket destroys package metadata and archives.** Stop if any resource is shared or its ownership is unclear. [Back up](#backups-and-restoration) any data you need to keep.
+
+Before deleting anything, remove trial dependencies from apps you plan to keep or migrate them to another registry. Update their lockfiles and verify a clean install without the trial registry. Lockfiles can still point to the old package URLs.
+
+1. In Workers & Pages, select the trial Worker (`acme-registry`) and delete it to stop registry traffic.
+2. In D1, select the trial database (`acme-registry-metadata`), verify its ID, and delete it.
+3. In R2, select the trial bucket (`acme-registry-packages`). [Empty the bucket and then delete it](https://developers.cloudflare.com/r2/buckets/delete-buckets/).
+4. Remove trial tokens from secret stores and the trial registry entries from project `.npmrc` files. Clear the trial variable in each shell (for example, `unset NPM_TOKEN` or `unset PKGFLARE_TOKEN`).
+5. Once all three resources are gone, remove the retired deployment's `.pkgflare/` directory and commit the removal if tracked. A fresh deployment must not reuse deleted resource IDs or the old Worker ownership record.
+
 ## Rotate tokens
 
 To rotate a token without interrupting existing clients:
@@ -106,7 +128,7 @@ Failed publishing may leave unreachable objects. Automatic orphan collection is 
 
 | Symptom                 | What to check                                                                                              |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 401                     | `NPM_TOKEN` is set and the `.npmrc` authentication hostname matches the registry URL                       |
+| 401                     | The token variable referenced in `.npmrc` is set and the authentication hostname matches the registry URL  |
 | 403                     | The Secret or OIDC token matches its configured permission, package, and workflow trust rules              |
 | 409 on publish          | The version already exists; inspect it before deciding whether to publish a new version                    |
 | 413                     | Publish metadata exceeds 1 MiB, or the encoded request exceeds Cloudflare's limit                          |
