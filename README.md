@@ -18,7 +18,7 @@ Use pkgflare when you want to keep private packages under your own scopes (such 
 
 ## Get started
 
-Choose a task below, or follow all four steps using the three directories below to publish and run a sample package. The examples use npm and Bash or Zsh.
+Choose a task, or follow all four steps in the three example directories to publish and run a sample package. The examples use npm and Bash or Zsh.
 
 | Task                                                | Example directory | What you need                                     |
 | --------------------------------------------------- | ----------------- | ------------------------------------------------- |
@@ -73,7 +73,7 @@ In `acme-registry`, run:
 npx pkgflare deploy
 ```
 
-This creates the D1 database and R2 bucket, applies migrations, deploys the Worker, and prints the Secret registration commands. When pkgflare detects the registry URL, it also prints the URL and a ready-to-copy `.npmrc` snippet. Share the snippet with publishers and consumers. Requests require a registered token before they can succeed.
+This creates the D1 database and R2 bucket, applies migrations, deploys the Worker, and prints the Secret registration commands. When pkgflare detects the registry URL, it also prints the URL and a ready-to-copy `.npmrc` snippet. If no URL appears, find the Worker under **Workers & Pages** in Cloudflare and check **Settings > Domains & Routes**. Requests require a registered token before they can succeed.
 
 Run the following command twice to generate separate read and publish tokens. Save each value in your password manager:
 
@@ -108,7 +108,9 @@ Add the `.npmrc` snippet from deployment to the project's `.npmrc`, or adapt the
 //acme-registry.example.workers.dev/:_authToken=${NPM_TOKEN}
 ```
 
-Set `NPM_TOKEN` to the **publish** token. This prompt hides the value and keeps it out of shell history:
+If another registry uses `NPM_TOKEN`, use a separate variable such as `PKGFLARE_TOKEN` in the pkgflare entry and the commands below. This keeps the **publish** token out of requests to that registry.
+
+Enter the **publish** token at the hidden prompt:
 
 ```sh
 printf 'Publish token: '
@@ -140,7 +142,15 @@ export const greeting = "Hello from pkgflare";
 
 </details>
 
-Before publishing, check that the scope in `package.json` matches the one in `.npmrc`. Publish and inspect the package, substituting your full package name:
+Check that the package scope matches your `.npmrc` entry. Preview the files and destination without uploading:
+
+```sh
+npm publish --dry-run
+```
+
+Continue only if the destination matches your private registry. If it differs, check the scope in `.npmrc` and any `publishConfig` in `package.json`.
+
+Publish and inspect the package, substituting your full package name:
 
 ```sh
 npm publish
@@ -168,7 +178,9 @@ Add the registry's settings to your app's `.npmrc`. Use the snippet from your ad
 //acme-registry.example.workers.dev/:_authToken=${NPM_TOKEN}
 ```
 
-Set `NPM_TOKEN` to the **read** token without saving it in your shell history:
+If another registry uses `NPM_TOKEN`, replace it with `PKGFLARE_TOKEN` in the pkgflare entry and the commands below. Leave the other registry's settings unchanged.
+
+Enter the **read** token at the hidden prompt:
 
 ```sh
 printf 'Read token: '
@@ -191,7 +203,7 @@ node --input-type=module -e 'import { greeting } from "@acme/example"; console.l
 
 The final command prints `Hello from pkgflare`.
 
-The `.npmrc` contains an environment variable reference and can be committed. Keep the token value in your shell environment or CI secret store.
+You can commit the example `.npmrc` because it references an environment variable. Check existing entries for secrets before committing. Keep the token value in your shell environment or CI secret store.
 
 ## Compatibility
 

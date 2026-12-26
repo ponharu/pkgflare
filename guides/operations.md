@@ -95,10 +95,13 @@ Deleting the deployment directory leaves the Cloudflare resources running. To re
 
 **Deleting the database and bucket destroys package metadata and archives.** Stop if any resource is shared or its ownership is unclear. [Back up](#backups-and-restoration) any data you need to keep.
 
+Before deleting anything, remove trial dependencies from apps you plan to keep or migrate them to another registry. Update their lockfiles and verify a clean install without the trial registry. Lockfiles can still point to the old package URLs.
+
 1. In Workers & Pages, select the trial Worker (`acme-registry`) and delete it to stop registry traffic.
 2. In D1, select the trial database (`acme-registry-metadata`), verify its ID, and delete it.
 3. In R2, select the trial bucket (`acme-registry-packages`). [Empty the bucket and then delete it](https://developers.cloudflare.com/r2/buckets/delete-buckets/).
-4. Remove trial tokens from secret stores and the trial registry entries from project `.npmrc` files. Clear `NPM_TOKEN` in each trial shell with `unset NPM_TOKEN`.
+4. Remove trial tokens from secret stores and the trial registry entries from project `.npmrc` files. Clear the trial variable in each shell (for example, `unset NPM_TOKEN` or `unset PKGFLARE_TOKEN`).
+5. Once all three resources are gone, remove the retired deployment's `.pkgflare/` directory and commit the removal if tracked. A fresh deployment must not reuse deleted resource IDs or the old Worker ownership record.
 
 ## Rotate tokens
 
@@ -125,7 +128,7 @@ Failed publishing may leave unreachable objects. Automatic orphan collection is 
 
 | Symptom                 | What to check                                                                                              |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 401                     | `NPM_TOKEN` is set and the `.npmrc` authentication hostname matches the registry URL                       |
+| 401                     | The token variable referenced in `.npmrc` is set and the authentication hostname matches the registry URL  |
 | 403                     | The Secret or OIDC token matches its configured permission, package, and workflow trust rules              |
 | 409 on publish          | The version already exists; inspect it before deciding whether to publish a new version                    |
 | 413                     | Publish metadata exceeds 1 MiB, or the encoded request exceeds Cloudflare's limit                          |
