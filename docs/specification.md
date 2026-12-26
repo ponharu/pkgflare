@@ -35,6 +35,10 @@ The normalized runtime configuration is rejected when its UTF-8 JSON representat
 
 `pkgflare deploy` creates a Worker, D1 database, and R2 bucket with deterministic names. The generated `.pkgflare/wrangler.json` stores the resolved account ID and exact resource identifiers. `.pkgflare/ownership.json` records that pkgflare created or explicitly adopted the Worker. Neither file contains Secret values, and both must be preserved for subsequent deployments.
 
+Deployment requires Node.js 22.19.0 or later and checks that any supplied Secrets file is readable before invoking Wrangler. Each state file is replaced atomically. Wrangler updates a temporary copy during provisioning, and the CLI saves each new binding before continuing.
+
+Before provisioning or migrating, the CLI checks the Worker if ownership is missing and discovers any D1 and R2 resources missing from local state. It repeats the Worker check immediately before deployment if ownership is still missing. Only Wrangler error code `10007` establishes that a Worker is absent.
+
 If ownership state is absent and a deterministic resource name already exists, deployment stops. Existing resources are adopted only when the user reruns with `--adopt-existing` after verifying the active account and resources. More than one matching D1 database is always an error. Conflicting account IDs in configuration, deployment state, and the environment are rejected; access to the selected account is verified by the targeted Wrangler operations rather than requiring account-list permission.
 
 R2 resource discovery invokes the pinned Wrangler bucket-list command with the resolved account explicitly set, parses its labelled metadata output, and matches the configured name without requesting bucket analytics. Failed or malformed discovery stops deployment before bucket creation or Worker deployment.

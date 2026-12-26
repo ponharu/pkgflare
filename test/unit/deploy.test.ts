@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -47,7 +48,7 @@ function provisioningRunner(
   return async (arguments_) => {
     const argumentsArray = [...arguments_];
     commands.push(argumentsArray);
-    const stateFile = join(cwd, ".pkgflare", "wrangler.json");
+    const stateFile = resolve(cwd, argumentsArray[argumentsArray.indexOf("--config") + 1] ?? "");
     if (argumentsArray[0] === "whoami") {
       return result(
         JSON.stringify({
@@ -99,6 +100,143 @@ function provisioningRunner(
 }
 
 describe("deploy", () => {
+  it("rejects unsupported Node versions before running Wrangler", async () => {
+    const cwd = await project();
+    const runner = vi.fn<WranglerRunner>();
+    vi.stubGlobal("process", { ...process, versions: { ...process.versions, node: "22.18.0" } });
+    try {
+      await expect(deploy({ cwd, runner })).rejects.toThrow("22.19.0");
+      expect(runner).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "passes a readable pipe through without consuming its contents",
+    async () => {
+      const cwd = await project();
+      execFileSync("mkfifo", [join(cwd, "tokens.env")]);
+      const commands: string[][] = [];
+      await deploy({
+        cwd,
+        runner: provisioningRunner(cwd, commands),
+        assetsDirectory: resolve("dist"),
+        secretsFile: "tokens.env",
+      });
+      expect(commands.at(-1)?.slice(-2)).toEqual(["--secrets-file", "tokens.env"]);
+    },
+  );
+
+  it.each(["missing.env", "."])(
+    "rejects invalid secrets path %s before invoking Wrangler",
+    async (secretsFile) => {
+      const cwd = await project();
+      const runner = vi.fn<WranglerRunner>();
+      await expect(deploy({ cwd, runner, secretsFile })).rejects.toThrow();
+      expect(runner).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { accounts: [], message: "do not provide a Cloudflare account" },
+    { accounts: [{ id: "0123456789abcdef0123456789abcdef" }, {}], message: "invalid account" },
+    { accounts: [{ id: "bad" }], message: "invalid account" },
+  ])("stops on unusable Wrangler account data %j", async ({ accounts, message }) => {
+    const cwd = await project();
+    const runner = vi
+      .fn<WranglerRunner>()
+      .mockResolvedValue(result(JSON.stringify({ loggedIn: true, accounts })));
+    await expect(deploy({ cwd, runner })).rejects.toThrow(message);
+    expect(runner).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["account not found", "config does not exist", "request 10007", "[code: 100070]"])(
+    "does not infer a missing Worker from %s",
+    async (stderr) => {
+      const cwd = await project("0123456789abcdef0123456789abcdef");
+      const runner = vi.fn<WranglerRunner>().mockResolvedValue({ exitCode: 1, stdout: "", stderr });
+      await expect(
+        deploy({ cwd, runner, assetsDirectory: resolve("dist"), adoptExisting: true }),
+      ).rejects.toThrow("unable to inspect");
+      expect(runner).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("stops when a Worker appears after the initial check", async () => {
+    const cwd = await project();
+    const commands: string[][] = [];
+    const base = provisioningRunner(cwd, commands);
+    const runner: WranglerRunner = (args, options) =>
+      args[0] === "versions" && commands.some((command) => command[1] === "migrations")
+        ? Promise.resolve(result("[]"))
+        : base(args, options);
+    await expect(deploy({ cwd, runner, assetsDirectory: resolve("dist") })).rejects.toThrow(
+      "--adopt-existing",
+    );
+    expect(commands.some((command) => command[0] === "deploy")).toBe(false);
+  });
+
+  it.each([
+    { entries: [{}], message: "invalid D1" },
+    { entries: [{ name: "other", uuid: null }], message: "invalid D1" },
+    { entries: [{ name: "acme-registry-metadata", uuid: " " }], message: "invalid ID" },
+    {
+      entries: [{ name: "acme-registry-metadata", uuid: "id" }, { name: "acme-registry-metadata" }],
+      message: "multiple D1",
+    },
+  ])("rejects malformed or ambiguous D1 listings %j", async ({ entries, message }) => {
+    const cwd = await project();
+    const commands: string[][] = [];
+    const base = provisioningRunner(cwd, commands);
+    const runner: WranglerRunner = (args, options) =>
+      args[0] === "d1" && args[1] === "list"
+        ? Promise.resolve(result(JSON.stringify(entries)))
+        : base(args, options);
+    await expect(
+      deploy({ cwd, runner, assetsDirectory: resolve("dist"), adoptExisting: true }),
+    ).rejects.toThrow(message);
+    expect(commands.map((command) => command[0])).toEqual(["whoami", "versions"]);
+  });
+
+  it("checks for a conflicting bucket before creating a database", async () => {
+    const cwd = await project();
+    const commands: string[][] = [];
+    const base = provisioningRunner(cwd, commands, { existing: true });
+    const runner: WranglerRunner = (args, options) =>
+      args[0] === "d1" && args[1] === "list" ? Promise.resolve(result("[]")) : base(args, options);
+    await expect(deploy({ cwd, runner, assetsDirectory: resolve("dist") })).rejects.toThrow(
+      "R2 bucket already exists",
+    );
+    expect(commands.map((command) => command[0])).toEqual(["whoami", "versions", "r2"]);
+  });
+
+  it("preserves saved D1 state when Wrangler interrupts a bucket config update", async () => {
+    const cwd = await project();
+    const commands: string[][] = [];
+    const base = provisioningRunner(cwd, commands);
+    const runner: WranglerRunner = async (args, options) => {
+      if (args[0] === "r2" && args[2] === "create") {
+        await writeFile(resolve(cwd, args[args.indexOf("--config") + 1] ?? ""), "{");
+        throw new Error("interrupted");
+      }
+      return base(args, options);
+    };
+    await expect(deploy({ cwd, runner, assetsDirectory: resolve("dist") })).rejects.toThrow(
+      "interrupted",
+    );
+    const directory = join(cwd, ".pkgflare");
+    expect((await readdir(directory)).filter((file) => file.endsWith(".json"))).toEqual([
+      "wrangler.json",
+    ]);
+    expect(JSON.parse(await readFile(join(directory, "wrangler.json"), "utf8"))).toMatchObject({
+      d1_databases: [{ database_id: "database-id" }],
+      r2_buckets: [],
+    });
+    await deploy({ cwd, runner: base, assetsDirectory: resolve("dist") });
+    expect(commands.filter((command) => command[1] === "create")).toHaveLength(1);
+  });
+
   it("provisions once, persists non-secret state, migrates, and deploys", async () => {
     const cwd = await project();
     const firstCommands: string[][] = [];
@@ -111,9 +249,10 @@ describe("deploy", () => {
     expect(first.scopes).toEqual(["@acme"]);
     expect(firstCommands.map((command) => command.slice(0, 3))).toEqual([
       ["whoami", "--json"],
+      ["versions", "list", "--name"],
       ["d1", "list", "--json"],
-      ["d1", "create", "acme-registry-metadata"],
       ["r2", "bucket", "list"],
+      ["d1", "create", "acme-registry-metadata"],
       ["r2", "bucket", "create"],
       ["d1", "migrations", "apply"],
       ["versions", "list", "--name"],
@@ -223,7 +362,7 @@ describe("deploy", () => {
   ])("does not create or deploy after failed or invalid bucket discovery: %j", async (response) => {
     const cwd = await project();
     const commands: string[][] = [];
-    const base = provisioningRunner(cwd, commands, { existing: true });
+    const base = provisioningRunner(cwd, commands);
     const runner: WranglerRunner = async (arguments_, options) => {
       if (arguments_[0] === "r2" && arguments_[2] === "list") {
         return { ...response, stderr: "Access denied" };
@@ -236,16 +375,28 @@ describe("deploy", () => {
     expect(commands.some((command) => command.slice(0, 3).join(" ") === "r2 bucket create")).toBe(
       false,
     );
-    expect(commands.some((command) => command[0] === "deploy")).toBe(false);
+    expect(commands.map((command) => command[0])).toEqual(["whoami", "versions", "d1"]);
   });
 
-  it("discovers an existing bucket with the real pinned Wrangler CLI and the configured account", async () => {
+  it("detects an absent Worker and an existing bucket with the real pinned Wrangler CLI and the configured account", async () => {
     const accountId = "0123456789abcdef0123456789abcdef";
     const cwd = await project(accountId);
     const requests: string[] = [];
     const server = createServer((request, response) => {
       requests.push(request.url ?? "");
       response.setHeader("Content-Type", "application/json");
+      if (request.url?.includes("/workers/scripts/")) {
+        response.statusCode = 404;
+        response.end(
+          JSON.stringify({
+            success: false,
+            errors: [{ code: 10007, message: "Worker not found" }],
+            messages: [],
+            result: null,
+          }),
+        );
+        return;
+      }
       response.end(
         JSON.stringify({
           success: true,
@@ -272,7 +423,9 @@ describe("deploy", () => {
       const base = provisioningRunner(cwd, [], { existing: true });
       const wrangler = createWranglerRunner(cwd);
       const runner: WranglerRunner = (args, options) =>
-        args[0] === "r2" && args[2] === "list" ? wrangler(args, options) : base(args, options);
+        args[0] === "versions" || (args[0] === "r2" && args[2] === "list")
+          ? wrangler(args, options)
+          : base(args, options);
       const adopted = await deploy({
         cwd,
         runner,
@@ -282,7 +435,10 @@ describe("deploy", () => {
       expect(JSON.parse(await readFile(adopted.stateFile, "utf8"))).toMatchObject({
         r2_buckets: [{ binding: "PKGFLARE_BUCKET", bucket_name: "acme-registry-packages" }],
       });
-      expect(requests).toEqual([`/accounts/${accountId}/r2/buckets`]);
+      const versions = expect.stringContaining(
+        `/accounts/${accountId}/workers/scripts/acme-registry/versions`,
+      );
+      expect(requests).toEqual([versions, `/accounts/${accountId}/r2/buckets`, versions]);
     } finally {
       await new Promise<void>((complete, reject) =>
         server.close((error) => (error ? reject(error) : complete())),
@@ -343,10 +499,12 @@ describe("deploy", () => {
       };
     };
 
+    const refused: string[][] = [];
     await expect(
-      deploy({ cwd, runner: workerRunner(true, []), assetsDirectory: resolve("dist") }),
+      deploy({ cwd, runner: workerRunner(true, refused), assetsDirectory: resolve("dist") }),
     ).rejects.toThrow("--adopt-existing");
 
+    expect(refused.map((command) => command[0])).toEqual(["whoami", "versions"]);
     const commands: string[][] = [];
     await deploy({
       cwd,

@@ -14,6 +14,8 @@ Only the registry operator needs a Cloudflare account. Publishers and consumers 
 
 Cloudflare deployment credentials manage infrastructure. Registry read and publish tokens authenticate npm clients. They are separate credentials: never put a Cloudflare API token in `.npmrc`.
 
+Run `pkgflare deploy` with Node.js 22.19.0 or later. If you pass `--secrets-file`, the path must point to a readable file or named pipe. Directories are rejected. Relative paths start at the deployment project directory. Wrangler validates its contents during deployment.
+
 For interactive deployment, use `npx wrangler login`. For CI, store `CLOUDFLARE_API_TOKEN` in the CI secret store and set `accountId` in `pkgflare.config.ts` or supply `CLOUDFLARE_ACCOUNT_ID`. Explicit account selection avoids needing to enumerate accessible accounts. Conflicting account IDs in the environment, configuration, and saved state stop deployment.
 
 A deployment token needs these account permissions for the operations pkgflare performs:
@@ -73,7 +75,7 @@ To update pkgflare, review the version's changes, update the dependency and lock
 
 If a command fails, fix the reported cause and rerun it with the same configuration and saved state. A failure does not undo resources or migrations already created or applied.
 
-If state is missing and a matching resource already exists, pkgflare stops rather than assuming ownership. Verify the account and all three resource names before adoption:
+If a create command stops after Cloudflare created D1 or R2 but before its identifier was saved, verify that resource before adopting it. If state is missing and a matching resource already exists, pkgflare stops rather than assuming ownership. Verify the account and all three resource names before adoption:
 
 | Resource | Name for `name: "acme-registry"` |
 | -------- | -------------------------------- |
@@ -86,6 +88,8 @@ Then run:
 ```sh
 npx pkgflare deploy --adopt-existing
 ```
+
+Before creating either storage resource or applying migrations, pkgflare checks for an unowned Worker and looks up resources missing from local state. It checks an unowned Worker again just before deployment. If a conflict appears during deployment, keep the saved resource IDs and verify the Worker before retrying.
 
 Adoption permits applying migrations and deploying over existing resources; it does not import or validate arbitrary registry data. Use it only for resources intended for this pkgflare deployment. A successful Worker creation whose result was lost can also require adoption on retry. Saved D1 and R2 identifiers are reused.
 

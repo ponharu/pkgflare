@@ -28,7 +28,7 @@ Choose a task, or follow all four steps in the three example directories to publ
 
 ### 1. Configure the registry
 
-You need Node.js 22 or later and a Cloudflare account with Workers, D1, and R2 enabled. For the default URL, configure a `workers.dev` subdomain first.
+Deployment requires Node.js 22.19.0 or later and a Cloudflare account with Workers, D1, and R2 enabled. For the default URL, configure a `workers.dev` subdomain first.
 
 Workers and D1 have free plans. To enable R2, complete checkout with a valid payment method. Usage beyond the R2 free tier incurs charges. See [costs and setup](./guides/operations.md#costs-and-setup) before deploying and [remove a trial registry](./guides/operations.md#remove-a-trial-registry) when you finish testing.
 
@@ -266,7 +266,7 @@ Use `npx pkgflare` to invoke the installed binary. `--help` or `-h` displays usa
 
 ## Development
 
-Install Node.js 22 or later and the Bun version declared in `package.json`, then run:
+Install Node.js 22.19.0 or later and the Bun version declared in `package.json`, then run:
 
 ```sh
 bun install --frozen-lockfile
