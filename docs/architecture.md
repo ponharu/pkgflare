@@ -1,6 +1,6 @@
 # Architecture and design decisions
 
-pkgflare has two parts: a Node.js deployment CLI and a Cloudflare Worker serving npm-compatible requests. The CLI provisions resources through the packaged Wrangler dependency; the Worker accesses D1, R2, and Secrets through bindings. See the [specification](./specification.md) for the wire behavior and limits.
+pkgflare has two parts: a Node.js deployment CLI and a Cloudflare Worker serving npm-compatible requests. The CLI provisions resources through the packaged Wrangler or Cloudflare CLI client; the Worker accesses D1, R2, and Secrets through bindings. See the [specification](./specification.md) for the wire behavior and limits.
 
 ## Storage and visibility
 
@@ -50,18 +50,18 @@ Migrations run before Worker deployment. New migrations must remain compatible w
 
 ## Code map
 
-| Location                          | Responsibility                                                            |
-| --------------------------------- | ------------------------------------------------------------------------- |
-| `src/config.ts`                   | Public configuration types and validation                                 |
-| `src/cli/`                        | Account selection, resource provisioning, saved state, Wrangler execution |
-| `src/worker.ts`                   | HTTP routing, authentication dispatch, request IDs                        |
-| `src/runtime/publish-stream.ts`   | Incremental parsing, decoding, multipart upload, streaming hashes         |
-| `src/runtime/publish.ts`          | Publish validation and D1 commit/reconciliation                           |
-| `src/runtime/read.ts`             | Metadata and tarball reads                                                |
-| `src/runtime/install-metadata.ts` | Installation media negotiation and D1 manifest projection                 |
-| `src/runtime/dist-tags.ts`        | Tag reads and mutations                                                   |
-| `src/runtime/github-oidc.ts`      | GitHub JWT verification, bounded JWKS retrieval, and package grants       |
-| `migrations/`                     | Append-only D1 schema history                                             |
+| Location                          | Responsibility                                                       |
+| --------------------------------- | -------------------------------------------------------------------- |
+| `src/config.ts`                   | Public configuration types and validation                            |
+| `src/cli/`                        | Account selection, resource provisioning, saved state, CLI execution |
+| `src/worker.ts`                   | HTTP routing, authentication dispatch, request IDs                   |
+| `src/runtime/publish-stream.ts`   | Incremental parsing, decoding, multipart upload, streaming hashes    |
+| `src/runtime/publish.ts`          | Publish validation and D1 commit/reconciliation                      |
+| `src/runtime/read.ts`             | Metadata and tarball reads                                           |
+| `src/runtime/install-metadata.ts` | Installation media negotiation and D1 manifest projection            |
+| `src/runtime/dist-tags.ts`        | Tag reads and mutations                                              |
+| `src/runtime/github-oidc.ts`      | GitHub JWT verification, bounded JWKS retrieval, and package grants  |
+| `migrations/`                     | Append-only D1 schema history                                        |
 
 ## Deliberate boundaries
 

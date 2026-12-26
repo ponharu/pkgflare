@@ -63,7 +63,7 @@ export default defineConfig({
 });
 ```
 
-Replace the account ID, deployment name, and scope with your own. You can omit `accountId` when Wrangler can resolve exactly one account. The default endpoint uses `workers.dev`; for a custom hostname or CI credentials, see [Cloudflare authentication and domains](./guides/operations.md#cloudflare-authentication-and-domains).
+Replace the account ID, deployment name, and scope with your own. You can omit `accountId` when the selected CLI can resolve exactly one account. The default endpoint uses `workers.dev`; for a custom hostname or CI credentials, see [Cloudflare authentication and domains](./guides/operations.md#cloudflare-authentication-and-domains).
 
 ### 2. Deploy and register tokens
 
@@ -244,10 +244,12 @@ Run the CLI from the deployment project where `@ponharu/pkgflare` is installed:
 
 ```text
 pkgflare init
-pkgflare deploy [--config <path>] [--secrets-file <path>] [--adopt-existing]
+pkgflare deploy [--cli wrangler|cf] [--config <path>] [--secrets-file <path>] [--adopt-existing]
 pkgflare token generate
 pkgflare auth github --audience <audience>
 ```
+
+Deployment defaults to Wrangler. To opt into the packaged Cloudflare CLI 1.2.0, use `npx pkgflare deploy --cli cf`. Both clients share the same deployment state. See [Deploy with Cloudflare CLI](./guides/operations.md#deploy-with-cloudflare-cli) for login, Secrets and switching clients.
 
 Use `npx pkgflare` to invoke the installed binary. `--help` or `-h` displays usage without executing a command. Unknown options, extra arguments, repeated options, and missing option values are rejected. `deploy` does not support `--dry-run`.
 

@@ -97,11 +97,7 @@ function accountsFromWhoami(value: unknown): string[] {
   });
 }
 
-export async function resolveAccountId(
-  runner: CommandRunner,
-  configuredAccountId: string | undefined,
-): Promise<string> {
-  if (configuredAccountId !== undefined) return configuredAccountId;
+export async function resolveAccountId(runner: CommandRunner): Promise<string> {
   const result = await runner(["whoami", "--json"], { silent: true });
   const accounts = accountsFromWhoami(parseCommandJson(result.stdout));
   if (accounts.length > 1) {

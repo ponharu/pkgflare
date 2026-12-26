@@ -22,3 +22,14 @@ it("does not include suppressed output in a parse error", () => {
     /^Deployment CLI returned invalid JSON$/u,
   );
 });
+
+it("reports cf API codes and traffic conflicts without leaking input", () => {
+  const message = commandFailure("cf", ["deploy", "--secrets-file", "private.env"], {
+    exitCode: 1,
+    stdout: "",
+    stderr: 'notice\n{"error":{"message":"private --force","errors":[{"code":1234}]}}\n',
+  }).message;
+  expect(message).toContain("Cloudflare code 1234");
+  expect(message).toContain("traffic split");
+  expect(message).not.toContain("private");
+});

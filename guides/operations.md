@@ -14,7 +14,7 @@ Only the registry operator needs a Cloudflare account. Publishers and consumers 
 
 Cloudflare deployment credentials manage infrastructure. Registry read and publish tokens authenticate npm clients. They are separate credentials: never put a Cloudflare API token in `.npmrc`.
 
-Run `pkgflare deploy` with Node.js 22.19.0 or later. If you pass `--secrets-file`, the path must point to a readable file or named pipe. Directories are rejected. Relative paths start at the deployment project directory. Wrangler validates its contents during deployment.
+Run `pkgflare deploy` with Node.js 22.19.0 or later. If you pass `--secrets-file`, the path must point to a readable file or named pipe. Directories are rejected. Relative paths start at the deployment project directory. The selected CLI validates its contents during deployment.
 
 For interactive deployment, use `npx wrangler login`. For CI, store `CLOUDFLARE_API_TOKEN` in the CI secret store and set `accountId` in `pkgflare.config.ts` or supply `CLOUDFLARE_ACCOUNT_ID`. Explicit account selection avoids needing to enumerate accessible accounts. Conflicting account IDs in the environment, configuration, and saved state stop deployment.
 
@@ -28,9 +28,23 @@ A deployment token needs these account permissions for the operations pkgflare p
 
 Scope the token to the deployment account. These are Cloudflare account API permissions; an R2 S3 object-access credential alone cannot provision this registry. See Cloudflare's [permission reference](https://developers.cloudflare.com/fundamentals/api/reference/permissions/) for current permission names and scopes.
 
-For a custom hostname, add `hostname: "packages.example.com"` to the config. The hostname must belong to an active Cloudflare zone in the same account. Give the deployment credentials Zone: Read and Workers Routes: Edit access for that zone in addition to the account permissions. Wrangler configures the custom domain; pkgflare disables its `workers.dev` endpoint when a hostname is configured. Follow Cloudflare's [custom domain requirements](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) when choosing the hostname.
+For a custom hostname, add `hostname: "packages.example.com"` to the config. The hostname must belong to an active Cloudflare zone in the same account. Give the deployment credentials Zone: Read and Workers Routes: Edit access for that zone in addition to the account permissions. The selected client configures the custom domain; pkgflare disables its `workers.dev` endpoint when a hostname is configured. Follow Cloudflare's [custom domain requirements](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) when choosing the hostname.
 
 Without `hostname`, use the `workers.dev` URL printed by deploy. The account must have a Workers subdomain configured. Keep the chosen registry hostname stable: `.npmrc` entries and existing lockfiles can contain absolute tarball URLs.
+
+## Deploy with Cloudflare CLI
+
+The default is `--cli wrangler`. To use the experimental Cloudflare CLI client, authenticate with `npx cf@1.2.0 auth login` or provide `CLOUDFLARE_API_TOKEN`. Set `accountId` in the registry configuration when account discovery is unavailable or ambiguous. The packaged client runs non-interactively and uses the selected account for every resource operation.
+
+For a registry using Secret tokens, prepare the untracked [Secrets file](#ci-deployment-and-updates) described below. Supply it on the initial deployment. For GitHub OIDC alone, omit the file.
+
+```sh
+npx pkgflare deploy --cli cf --secrets-file .secrets.env
+```
+
+The client applies pending migrations to the saved D1 database ID. It packages the Worker and its bindings in a temporary [Build Output](https://developers.cloudflare.com/cf/projects/) directory, then runs `cf deploy --prebuilt --no-provision`. No project migration is required. Treat a failed deployment as potentially partial. Check the account and saved resource IDs before retrying with the same client. The CLI never switches clients on failure. If Cloudflare reports a conflict, review any dashboard changes and active traffic split before retrying. pkgflare does not pass `--force` to override them.
+
+To switch clients, keep both state files in the same deployment project, verify credentials for the same account, and select `--cli wrangler` or `--cli cf` on the next deployment. Check the registry URL and use a read token to verify a known package after switching. Do not run both clients concurrently.
 
 ## Deployment state
 

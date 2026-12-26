@@ -45,6 +45,8 @@ describe("CLI argument validation", () => {
   it.each(
     [
       ["deploy", "--dry-run"],
+      ["deploy", "--cli", "unknown"],
+      ["deploy", "--cli", "cf", "--cli", "wrangler"],
       ["deploy", "--configg", "alternate.ts"],
       ["deploy", "unexpected"],
       ["deploy", "--config"],
@@ -110,6 +112,9 @@ it("shows Secret registration only for configured bindings and keeps OIDC client
   expect(oidc).toContain("@acme:registry=https://registry.example");
   expect(oidc).toContain("//registry.example/:_authToken=${NPM_TOKEN}");
   const mixed = deploymentSummary({ ...result, secretBindings: ["READ_TOKEN"] }, cwd);
+  const cf = deploymentSummary({ ...result, secretBindings: ["READ_TOKEN"] }, cwd, "cf");
+  expect(cf).toContain("--cli cf --secrets-file");
+  expect(cf).not.toContain("wrangler secret put");
   expect(mixed).toContain("Register each token");
   expect(mixed).toContain("npx wrangler secret put READ_TOKEN --config");
 });

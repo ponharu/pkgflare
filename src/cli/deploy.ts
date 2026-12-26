@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { lt } from "semver";
 import type { NormalizedConfig } from "../config.js";
 import { loadConfig } from "./config-loader.js";
-import { createWranglerRunner, type CommandRunner } from "./runner.js";
+import { createCfRunner, createWranglerRunner, type CommandRunner } from "./runner.js";
 
 const stateDirectoryName = ".pkgflare";
 const stateFileName = "wrangler.json";
@@ -34,6 +34,7 @@ interface OwnershipState {
 }
 
 export interface DeployOptions {
+  cli?: "cf" | "wrangler";
   cwd: string;
   configFile?: string;
   secretsFile?: string;
@@ -188,7 +189,10 @@ async function ensureResources(
   const selectedR2 = configuredR2[0];
   if (
     configuredD1.length > 1 ||
-    (selectedD1 !== undefined && selectedD1.database_name !== d1Name)
+    (selectedD1 !== undefined &&
+      (selectedD1.database_name !== d1Name ||
+        typeof selectedD1.database_id !== "string" ||
+        !selectedD1.database_id.trim()))
   ) {
     throw new Error(`${d1Binding} must reference the ${d1Name} D1 database`);
   }
@@ -253,7 +257,8 @@ export async function deploy(options: DeployOptions): Promise<DeployResult> {
   await mkdir(stateDirectory, { recursive: true });
 
   const previous = await readState(stateFile, config);
-  const runner = options.runner ?? createWranglerRunner(cwd);
+  const cf = options.cli === "cf" ? await import("./cf.js") : undefined;
+  const runner = options.runner ?? (cf ? createCfRunner(cwd) : createWranglerRunner(cwd));
   const environmentAccountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const configuredAccountId = config.accountId ?? previous?.account_id;
   if (
@@ -263,13 +268,17 @@ export async function deploy(options: DeployOptions): Promise<DeployResult> {
   ) {
     throw new Error("CLOUDFLARE_ACCOUNT_ID does not match the configured deployment account");
   }
-  const accountId = await resolveAccountId(runner, configuredAccountId ?? environmentAccountId);
+  const accountId =
+    configuredAccountId ??
+    environmentAccountId ??
+    (await (cf ? cf.cfAccount(runner) : resolveAccountId(runner)));
+  if (!/^[a-f0-9]{32}$/u.test(accountId)) throw new Error("Invalid deployment account ID");
   const ownsWorker = await readWorkerOwnership(ownershipFile, config.name, accountId);
   let state = stateFor(config, accountId, previous);
   await writeState(stateFile, state);
   await copyRuntimeFiles(stateDirectory, options.assetsDirectory ?? packageRoot());
 
-  const client = wranglerClient(runner, cwd, stateFile, accountId);
+  const client = (cf?.cfClient ?? wranglerClient)(runner, cwd, stateFile, accountId);
   const adoptExisting = options.adoptExisting ?? false;
   if (!ownsWorker) await verifyWorkerOwnership(state.name, client, adoptExisting);
   state = await ensureResources(state, stateFile, client, adoptExisting);
