@@ -67,6 +67,26 @@ describe("publish commit reconciliation", () => {
     expect(deleted).toEqual([]);
   });
 
+  it.each(["shasum", "integrity"])(
+    "retains the referenced object on %s mismatch",
+    async (field) => {
+      const { context, publish, deleted } = scenario({
+        tarball_key: "packages/example/attempt.tgz",
+        shasum: "sha1",
+        integrity: "sha512-value",
+        [field]: "unexpected",
+      });
+      const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        expect((await reconcileCommit(context, publish)).status).toBe(503);
+        expect(deleted).toEqual([]);
+        expect(log).toHaveBeenCalledWith(expect.stringContaining("publish_checksum_mismatch"));
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
+
   it("deletes only a confirmed losing object", async () => {
     const { context, publish, deleted } = scenario({
       tarball_key: "packages/example/winner.tgz",

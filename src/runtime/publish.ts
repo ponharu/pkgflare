@@ -174,6 +174,14 @@ export async function reconcileCommit(
   ) {
     return json({ ok: true, id: publish.packageName, rev: publish.version }, { status: 201 });
   }
+  if (committed?.tarball_key === publish.tarball.key) {
+    logRegistryError(
+      context.requestId,
+      "publish_checksum_mismatch",
+      new Error("checksum mismatch"),
+    );
+    return npmError(503, "storage_error", "stored package checksums are inconsistent");
+  }
   if (committed !== null) {
     await context.env.PKGFLARE_BUCKET.delete(publish.tarball.key).catch((error) => {
       logRegistryError(context.requestId, "publish_r2_cleanup", error);

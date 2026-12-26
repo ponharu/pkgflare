@@ -74,10 +74,11 @@ Each attempt uses a random R2 object key. After the complete request, attachment
 If D1 reports an error after R2 completion, pkgflare reads the version back:
 
 - the same object key and checksums mean the attempt committed successfully
+- the same object key with a checksum mismatch retains the referenced object and returns 503 for investigation
 - another object key means the attempt lost the immutable-version race
 - no row or a failed read-back means the outcome is retryable or unknown
 
-An object is deleted immediately only when it is known to be a losing attempt. Otherwise it is retained as an unreachable orphan. Reads resolve the D1 row first, so incomplete and orphaned uploads are never installable. Automatic orphan garbage collection is outside v1.
+An object is deleted immediately only when it is known to be a losing attempt. Otherwise it is retained. An object with no version reference is an unreachable orphan. Reads resolve the D1 row first, so incomplete and orphaned uploads are never installable. Automatic orphan garbage collection is outside v1.
 
 ## Size contract
 
