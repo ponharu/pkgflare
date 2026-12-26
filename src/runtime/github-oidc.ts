@@ -1,5 +1,6 @@
 import { createLocalJWKSet, errors, jwtVerify, type JSONWebKeySet, type LocalJWKSet } from "jose";
 import { isValidGitHubJobWorkflowRefClaim, type Permission } from "../config.js";
+import { logGitHubOidcDenial } from "./diagnostics.js";
 import type { RuntimeContext } from "./types.js";
 
 const githubIssuer = "https://token.actions.githubusercontent.com";
@@ -203,6 +204,9 @@ export async function authorizeGitHubOidc(
     payload = verified.payload;
   } catch (error) {
     if (error instanceof GitHubOidcUnavailableError) throw error;
+    if (configuration.logDenials && token.split(".", 4).length === 3) {
+      logGitHubOidcDenial(context.requestId, "verification");
+    }
     return false;
   }
 
@@ -219,11 +223,15 @@ export async function authorizeGitHubOidc(
     workflowRef === null ||
     eventName === null
   ) {
+    if (configuration.logDenials) logGitHubOidcDenial(context.requestId, "verification");
     return false;
   }
-  if (eventName.includes("pull_request") || eventName === "merge_group") return false;
+  if (eventName.includes("pull_request") || eventName === "merge_group") {
+    if (configuration.logDenials) logGitHubOidcDenial(context.requestId, "event");
+    return false;
+  }
 
-  return configuration.subjects.some(
+  const matchingSubjects = configuration.subjects.filter(
     (subject) =>
       subject.repositoryId === repositoryId &&
       subject.repositoryOwnerId === repositoryOwnerId &&
@@ -233,10 +241,16 @@ export async function authorizeGitHubOidc(
         ? jobWorkflowRef === null
         : jobWorkflowRef !== null &&
           isValidGitHubJobWorkflowRefClaim(jobWorkflowRef) &&
-          matchesPattern(jobWorkflowRef, subject.jobWorkflowRef)) &&
-      grants(subject.permissions, required) &&
-      grantsPackage(subject.packages, packageName),
+          matchesPattern(jobWorkflowRef, subject.jobWorkflowRef)),
   );
+  const allowed = matchingSubjects.some(
+    (subject) =>
+      grants(subject.permissions, required) && grantsPackage(subject.packages, packageName),
+  );
+  if (!allowed && configuration.logDenials) {
+    logGitHubOidcDenial(context.requestId, matchingSubjects.length === 0 ? "subject" : "grant");
+  }
+  return allowed;
 }
 
 export function clearGitHubJwksCache(): void {

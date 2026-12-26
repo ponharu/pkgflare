@@ -98,6 +98,8 @@ Rules that omit `jobWorkflowRef` require `job_workflow_ref` to be absent from th
 
 GitHub keys are fetched under timeout and response-size/key-count limits, cached per isolate, and refreshed after a cooldown when an unknown key is encountered. Invalid signatures/claims fail with 403. JWKS retrieval and validation failures fail closed with 503. Tokens and claims are not included in diagnostics.
 
+The optional boolean `auth.githubOidc.logDenials` defaults to false. When enabled, a rejected three-segment token that reaches GitHub OIDC verification can produce a `github_oidc_denied` warning with the request ID and a fixed category (`verification`, `event`, `subject`, or `grant`). Each Worker isolate emits at most one warning per category per minute. The HTTP response does not reveal the category.
+
 `pkgflare auth github --audience <audience>` requests a JWT through the GitHub Actions OIDC environment and prints only the token. npm-compatible clients use it as `NPM_TOKEN`. The direct JWT design does not issue pkgflare sessions and is independent of npmjs.org Trusted Publishing and Cloudflare API authentication.
 
 Automated tests use locally generated signing keys and a mocked fixed GitHub JWKS response. A real GitHub-issued token and a deployed registry require a separate trusted-workflow acceptance run.

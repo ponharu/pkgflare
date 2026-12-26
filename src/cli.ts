@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { open } from "node:fs/promises";
-import { relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
+import { deploymentSummary } from "./cli/deploy-summary.js";
 import { deploy } from "./cli/deploy.js";
 import { requestGithubOidcToken } from "./cli/github-oidc.js";
 
@@ -66,23 +67,7 @@ async function main(arguments_: string[]): Promise<void> {
       ...(secretsFile === undefined ? {} : { secretsFile }),
       adoptExisting,
     });
-    const statePath = relative(process.cwd(), result.stateFile);
-    process.stdout.write(`\nDeployment state: ${statePath}\n`);
-    if (result.registryUrl !== null) {
-      process.stdout.write(`Registry: ${result.registryUrl}\n`);
-    }
-    process.stdout.write("\nRegister each token secret if it was not supplied during deploy:\n");
-    for (const binding of result.secretBindings) {
-      process.stdout.write(`  npx wrangler secret put ${binding} --config ${statePath}\n`);
-    }
-    if (result.registryUrl !== null) {
-      const host = new URL(result.registryUrl).host;
-      process.stdout.write("\n.npmrc:\n");
-      for (const scope of result.scopes) {
-        process.stdout.write(`  ${scope}:registry=${result.registryUrl}\n`);
-      }
-      process.stdout.write(`  //${host}/:_authToken=\${NPM_TOKEN}\n`);
-    }
+    process.stdout.write(deploymentSummary(result, process.cwd()));
     return;
   }
   if (command === "init") {

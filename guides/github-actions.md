@@ -106,3 +106,18 @@ Set `jobWorkflowRef` to a full commit SHA instead when the registry policy must 
 The JWT is a Bearer credential and can be replayed until it expires. Request it immediately before the package command, do not persist it in files or job outputs, and keep untrusted scripts out of the authenticated step.
 
 Invalid tokens are rejected. If GitHub signing keys are unavailable or invalid, the registry rejects the request with 503. Token contents are not logged.
+
+## Troubleshoot a 403
+
+To investigate a rejected GitHub Actions request, set `auth.githubOidc.logDenials` to `true` in the registry configuration and redeploy. Start `npx wrangler tail --config .pkgflare/wrangler.json` before retrying the job. Look for a `github_oidc_denied` warning at the time of the request. If the client exposes the `x-pkgflare-request-id` response header, match it to the warning’s `requestId`. Use the following categories to narrow down the cause.
+
+| Category       | What to check                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `verification` | Request a fresh GitHub token for the configured audience. Verify the issuer, signature, timestamps, and required claims. |
+| `event`        | Use a trusted workflow event. Pull requests and merge queues are blocked.                                                |
+| `subject`      | Check that one rule matches the repository and owner IDs, ref, caller workflow, and any called workflow.                 |
+| `grant`        | Check that a matching rule permits both the operation and the requested package.                                         |
+
+Warnings contain no token, claim values, or package names. Each Worker isolate logs at most one warning per category per minute, so some requests have no matching warning. Wait at least a minute before retrying the same check. Only tokens with three dot-separated segments that reach OIDC verification are eligible. A warning does not prove GitHub issued the token. Signing key retrieval failures still return 503 and use the separate `github_oidc_jwks` error log.
+
+Remove `logDenials` or set it to `false` and redeploy to disable these warnings. They are off by default.

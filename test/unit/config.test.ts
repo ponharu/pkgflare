@@ -67,6 +67,7 @@ describe("normalizeConfig", () => {
         provider: "secrets",
         githubOidc: {
           audience: "pkgflare://packages.example.com",
+          logDenials: true,
           subjects: [
             {
               repositoryId: "123456",
@@ -82,6 +83,13 @@ describe("normalizeConfig", () => {
       },
     });
     expect(config.auth.tokens).toEqual([]);
+    expect(config.auth.githubOidc?.logDenials).toBe(true);
+    expect(() =>
+      normalizeConfig({
+        ...config,
+        auth: { ...config.auth, githubOidc: { ...config.auth.githubOidc, logDenials: "false" } },
+      }),
+    ).toThrow("logDenials");
     expect(config.auth.githubOidc?.subjects[0]).toEqual(
       expect.objectContaining({ permissions: ["publish"], packages: ["@acme/example"] }),
     );

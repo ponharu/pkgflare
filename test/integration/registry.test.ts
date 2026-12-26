@@ -169,12 +169,13 @@ async function oidcDecision(
   token: string,
   permission: "read" | "publish" = "publish",
   packageName = "@acme/oidc-package",
+  context = oidcContext(),
 ): Promise<Response | null> {
   return authorize(
     new Request("https://registry.example/-/ping", {
       headers: authorization(token),
     }),
-    oidcContext(),
+    context,
     permission,
     packageName,
   );
@@ -238,6 +239,55 @@ describe("registry authentication", () => {
 });
 
 describe("GitHub Actions OIDC authentication", () => {
+  it("logs only fixed denial categories when enabled, once per category per minute", async () => {
+    const jwks = mockGithubJwks();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const ctx = oidcContext();
+    if (!ctx.config.auth.githubOidc) throw new Error("missing GitHub OIDC fixture");
+    const wrongAudience = await oidcToken({ audience: "private-audience" });
+    const denied = (token: string, name?: string) => oidcDecision(token, "publish", name, ctx);
+    const baseline = await denied(wrongAudience);
+    expect(baseline?.status).toBe(403);
+    const body = await baseline?.text();
+    expect(warn).not.toHaveBeenCalled();
+    ctx.config.auth.githubOidc.logDenials = true;
+    const valid = await oidcToken();
+    expect(await denied(valid)).toBeNull();
+    expect((await denied("opaque-token"))?.status).toBe(403);
+    expect(warn).not.toHaveBeenCalled();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    for (const [category, token, name] of [
+      ["verification", wrongAudience, undefined],
+      ["event", await oidcToken({ event_name: "pull_request" }), undefined],
+      ["subject", await oidcToken({ repository_id: "987654" }), undefined],
+      ["grant", valid, "@acme/unlisted"],
+    ] as const) {
+      const response = await denied(token, name);
+      expect(response?.status).toBe(403);
+      expect(await response?.text()).toBe(body);
+      expect(warn).toHaveBeenLastCalledWith(
+        JSON.stringify({
+          level: "warn",
+          requestId: ctx.requestId,
+          operation: "github_oidc_denied",
+          category,
+        }),
+      );
+    }
+    clock.mockReturnValue(now + 59_999);
+    await denied(wrongAudience);
+    expect(warn).toHaveBeenCalledTimes(4);
+    clock.mockReturnValue(now + 60_000);
+    await denied(wrongAudience);
+    expect(warn).toHaveBeenCalledTimes(5);
+    clearGitHubJwksCache();
+    jwks.mockImplementation(async () => new Response(null, { status: 503 }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect((await denied(valid))?.status).toBe(503);
+    expect(warn).toHaveBeenCalledTimes(5);
+  });
+
   it("authenticates in the Worker runtime without following JWKS redirects", async () => {
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
       if (init?.redirect === "error") {
