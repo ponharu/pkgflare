@@ -8,7 +8,7 @@ import { deploy } from "../../src/cli/deploy.js";
 import {
   createWranglerRunner,
   type CommandResult,
-  type WranglerRunner,
+  type CommandRunner,
 } from "../../src/cli/runner.js";
 
 const temporaryDirectories: string[] = [];
@@ -44,7 +44,7 @@ function provisioningRunner(
   cwd: string,
   commands: string[][],
   options: { existing?: boolean; accounts?: Array<{ id: string; name: string }> } = {},
-): WranglerRunner {
+): CommandRunner {
   return async (arguments_) => {
     const argumentsArray = [...arguments_];
     commands.push(argumentsArray);
@@ -102,7 +102,7 @@ function provisioningRunner(
 describe("deploy", () => {
   it("rejects unsupported Node versions before running Wrangler", async () => {
     const cwd = await project();
-    const runner = vi.fn<WranglerRunner>();
+    const runner = vi.fn<CommandRunner>();
     vi.stubGlobal("process", { ...process, versions: { ...process.versions, node: "22.18.0" } });
     try {
       await expect(deploy({ cwd, runner })).rejects.toThrow("22.19.0");
@@ -132,7 +132,7 @@ describe("deploy", () => {
     "rejects invalid secrets path %s before invoking Wrangler",
     async (secretsFile) => {
       const cwd = await project();
-      const runner = vi.fn<WranglerRunner>();
+      const runner = vi.fn<CommandRunner>();
       await expect(deploy({ cwd, runner, secretsFile })).rejects.toThrow();
       expect(runner).not.toHaveBeenCalled();
     },
@@ -145,7 +145,7 @@ describe("deploy", () => {
   ])("stops on unusable Wrangler account data %j", async ({ accounts, message }) => {
     const cwd = await project();
     const runner = vi
-      .fn<WranglerRunner>()
+      .fn<CommandRunner>()
       .mockResolvedValue(result(JSON.stringify({ loggedIn: true, accounts })));
     await expect(deploy({ cwd, runner })).rejects.toThrow(message);
     expect(runner).toHaveBeenCalledTimes(1);
@@ -155,7 +155,7 @@ describe("deploy", () => {
     "does not infer a missing Worker from %s",
     async (stderr) => {
       const cwd = await project("0123456789abcdef0123456789abcdef");
-      const runner = vi.fn<WranglerRunner>().mockResolvedValue({ exitCode: 1, stdout: "", stderr });
+      const runner = vi.fn<CommandRunner>().mockResolvedValue({ exitCode: 1, stdout: "", stderr });
       await expect(
         deploy({ cwd, runner, assetsDirectory: resolve("dist"), adoptExisting: true }),
       ).rejects.toThrow("unable to inspect");
@@ -167,7 +167,7 @@ describe("deploy", () => {
     const cwd = await project();
     const commands: string[][] = [];
     const base = provisioningRunner(cwd, commands);
-    const runner: WranglerRunner = (args, options) =>
+    const runner: CommandRunner = (args, options) =>
       args[0] === "versions" && commands.some((command) => command[1] === "migrations")
         ? Promise.resolve(result("[]"))
         : base(args, options);
@@ -189,7 +189,7 @@ describe("deploy", () => {
     const cwd = await project();
     const commands: string[][] = [];
     const base = provisioningRunner(cwd, commands);
-    const runner: WranglerRunner = (args, options) =>
+    const runner: CommandRunner = (args, options) =>
       args[0] === "d1" && args[1] === "list"
         ? Promise.resolve(result(JSON.stringify(entries)))
         : base(args, options);
@@ -203,7 +203,7 @@ describe("deploy", () => {
     const cwd = await project();
     const commands: string[][] = [];
     const base = provisioningRunner(cwd, commands, { existing: true });
-    const runner: WranglerRunner = (args, options) =>
+    const runner: CommandRunner = (args, options) =>
       args[0] === "d1" && args[1] === "list" ? Promise.resolve(result("[]")) : base(args, options);
     await expect(deploy({ cwd, runner, assetsDirectory: resolve("dist") })).rejects.toThrow(
       "R2 bucket already exists",
@@ -215,7 +215,7 @@ describe("deploy", () => {
     const cwd = await project();
     const commands: string[][] = [];
     const base = provisioningRunner(cwd, commands);
-    const runner: WranglerRunner = async (args, options) => {
+    const runner: CommandRunner = async (args, options) => {
       if (args[0] === "r2" && args[2] === "create") {
         await writeFile(resolve(cwd, args[args.indexOf("--config") + 1] ?? ""), "{");
         throw new Error("interrupted");
@@ -324,7 +324,7 @@ describe("deploy", () => {
     const cwd = await project();
     const commands: string[][] = [];
     const base = provisioningRunner(cwd, commands, { existing: true });
-    const runner: WranglerRunner = async (arguments_, options) => {
+    const runner: CommandRunner = async (arguments_, options) => {
       if (arguments_[0] === "r2" && arguments_[2] === "info") {
         return { exitCode: 1, stdout: "", stderr: "Analytics access denied" };
       }
@@ -363,7 +363,7 @@ describe("deploy", () => {
     const cwd = await project();
     const commands: string[][] = [];
     const base = provisioningRunner(cwd, commands);
-    const runner: WranglerRunner = async (arguments_, options) => {
+    const runner: CommandRunner = async (arguments_, options) => {
       if (arguments_[0] === "r2" && arguments_[2] === "list") {
         return { ...response, stderr: "Access denied" };
       }
@@ -422,7 +422,7 @@ describe("deploy", () => {
       vi.stubEnv("CI", "true");
       const base = provisioningRunner(cwd, [], { existing: true });
       const wrangler = createWranglerRunner(cwd);
-      const runner: WranglerRunner = (args, options) =>
+      const runner: CommandRunner = (args, options) =>
         args[0] === "versions" || (args[0] === "r2" && args[2] === "list")
           ? wrangler(args, options)
           : base(args, options);
@@ -486,7 +486,7 @@ describe("deploy", () => {
 
   it("requires explicit adoption before overwriting an existing Worker", async () => {
     const cwd = await project();
-    const workerRunner = (allowExisting: boolean, commands: string[][]): WranglerRunner => {
+    const workerRunner = (allowExisting: boolean, commands: string[][]): CommandRunner => {
       const base = provisioningRunner(cwd, commands);
       return async (arguments_, options) => {
         if (arguments_[0] === "versions" && arguments_[1] === "list") {
@@ -523,7 +523,7 @@ describe("deploy", () => {
     let failMigration = true;
     const commands: string[][] = [];
     const base = provisioningRunner(cwd, commands);
-    const runner: WranglerRunner = async (arguments_, options) => {
+    const runner: CommandRunner = async (arguments_, options) => {
       if (arguments_[0] === "d1" && arguments_[1] === "migrations" && failMigration) {
         commands.push([...arguments_]);
         failMigration = false;
@@ -550,7 +550,7 @@ describe("deploy", () => {
     let loseDeployResult = true;
     const commands: string[][] = [];
     const base = provisioningRunner(cwd, commands);
-    const runner: WranglerRunner = async (arguments_, options) => {
+    const runner: CommandRunner = async (arguments_, options) => {
       if (arguments_[0] === "versions" && arguments_[1] === "list") {
         commands.push([...arguments_]);
         return workerExists

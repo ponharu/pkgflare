@@ -42,6 +42,8 @@ Unexpected diagnostics identify the request and operation without recording cred
 
 ## Deployment lifecycle
 
+The deployment client translates resource lookup, creation, migration and publishing into CLI commands. The shared deployment flow handles ownership checks, recovery and state updates. Failures identify the operation and suggest what to check. Only numeric Cloudflare codes are extracted from suppressed command output.
+
 The CLI stores selected resource IDs and Worker ownership separately from generated runtime files. Explicit adoption prevents a name collision from silently authorizing an overwrite. Adoption is an operator decision, not proof that arbitrary existing resources have a compatible schema.
 
 Migrations run before Worker deployment. New migrations must remain compatible with the previous runtime if the deployment fails after migration. Keep migrations append-only; do not edit an already released migration. Concurrent deployment coordination belongs to the operator or CI system.
