@@ -10,6 +10,7 @@
     "autoclose": true
   },
   "labels": ["dependencies"],
+  "schedule": ["* 0-5 * * *"],
   "timezone": "Asia/Tokyo",
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
