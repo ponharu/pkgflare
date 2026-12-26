@@ -11,12 +11,26 @@ export interface CommandResult {
 
 export type CommandRunner = (
   arguments_: readonly string[],
-  options?: { allowFailure?: boolean; silent?: boolean; env?: Record<string, string> },
+  options?: {
+    cwd?: string;
+    allowFailure?: boolean;
+    silent?: boolean;
+    env?: Record<string, string>;
+  },
 ) => Promise<CommandResult>;
 
 function wranglerEntry(): string {
   const require = createRequire(import.meta.url);
   return join(dirname(require.resolve("wrangler/package.json")), "bin", "wrangler.js");
+}
+
+export function createCfRunner(cwd: string): CommandRunner {
+  const require = createRequire(import.meta.url);
+  return createCommandRunner(
+    cwd,
+    join(dirname(require.resolve("cf/package.json")), "bin", "cf"),
+    "cf",
+  );
 }
 
 export function createWranglerRunner(cwd: string): CommandRunner {
@@ -27,8 +41,9 @@ export function createCommandRunner(cwd: string, entry: string, cli: string): Co
   return async (arguments_, options = {}) => {
     const result = await new Promise<CommandResult>((resolve, reject) => {
       const child = spawn(process.execPath, [entry, ...arguments_], {
-        cwd,
-        env: { ...process.env, ...options.env },
+        cwd: options.cwd ?? cwd,
+        // Keep the pinned cf executable even when a project has a different local installation.
+        env: { ...process.env, ...options.env, ...(cli === "cf" ? { CF_DELEGATION: "1" } : {}) },
         shell: false,
         stdio: ["inherit", "pipe", "pipe"],
       });
@@ -56,12 +71,24 @@ export function createCommandRunner(cwd: string, entry: string, cli: string): Co
 }
 
 export function commandFailure(cli: string, args: readonly string[], result: CommandResult): Error {
-  const code = /\[code: (\d{1,10})\]/u.exec(stripVTControlCharacters(result.stderr))?.[1];
+  const stderr = stripVTControlCharacters(result.stderr);
+  let apiCode: number | undefined;
+  if (cli === "cf") {
+    try {
+      const last = stderr.trim().split("\n").at(-1);
+      const payload = JSON.parse(last ?? "") as { error?: { errors?: Array<{ code?: number }> } };
+      const value = payload?.error?.errors?.[0]?.code;
+      if (typeof value === "number" && Number.isSafeInteger(value)) apiCode = value;
+    } catch {
+      // A plain CLI error may contain input values. Only expose recognized hints.
+    }
+  }
+  const code = apiCode ?? /\[code: (\d{1,10})\]/u.exec(stderr)?.[1];
   const detail = code ? ` (Cloudflare code ${code})` : "";
   const operation = args
     .slice(
       0,
-      args[0] === "r2" || args[1] === "migrations"
+      args[0] === "r2" || args[0] === "workers" || args[1] === "migrations"
         ? 3
         : args[0] === "d1" || args[0] === "versions"
           ? 2
@@ -69,13 +96,15 @@ export function commandFailure(cli: string, args: readonly string[], result: Com
     )
     .join(" ");
   const hint =
-    args[0] === "whoami"
-      ? "Check the active login or set accountId explicitly."
-      : args[0] === "d1"
-        ? "Check the connection, D1 permissions and database settings. For migrations, check the pending SQL."
-        : args[0] === "r2"
-          ? "Check the connection, deployment account and R2 permissions."
-          : "Check the connection, Workers permissions and deployment configuration.";
+    cli === "cf" && args[0] === "deploy" && stderr.includes("--force")
+      ? "Check for conflicting Worker changes or an active traffic split. Resolve them before retrying. pkgflare does not pass --force."
+      : args[0] === "whoami" || args[0] === "auth"
+        ? "Check the active login or set accountId explicitly."
+        : args[0] === "d1"
+          ? "Check the connection, D1 permissions and database settings. For migrations, check the pending SQL."
+          : args[0] === "r2"
+            ? "Check the connection, deployment account and R2 permissions."
+            : "Check the connection, Workers permissions and deployment configuration.";
   return new Error(
     `${cli} command "${operation}" exited with status ${result.exitCode}${detail}. ${hint}`,
   );

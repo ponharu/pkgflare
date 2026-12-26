@@ -22,7 +22,7 @@ The deployment repository contains `pkgflare.config.ts` and a package-manager lo
 
 - a lowercase deployment name of at most 54 characters
 - one or more allowed npm scopes
-- an optional Cloudflare account ID, required when Wrangler credentials expose multiple accounts
+- an optional Cloudflare account ID, required when the selected credentials expose multiple accounts
 - an optional custom hostname
 - optional Cloudflare Secret binding names with registry-wide `read` or `publish` permissions
 - optional GitHub OIDC audience and subject rules containing repository/owner IDs, ref, workflow, permissions, and allowed package patterns
@@ -35,13 +35,15 @@ The normalized runtime configuration is rejected when its UTF-8 JSON representat
 
 `pkgflare deploy` creates a Worker, D1 database, and R2 bucket with deterministic names. The generated `.pkgflare/wrangler.json` stores the resolved account ID and exact resource identifiers. `.pkgflare/ownership.json` records that pkgflare created or explicitly adopted the Worker. Neither file contains Secret values, and both must be preserved for subsequent deployments.
 
-Deployment requires Node.js 22.19.0 or later and checks that any supplied Secrets file is readable before invoking Wrangler. Each state file is replaced atomically. Wrangler updates a temporary copy during provisioning, and the CLI saves each new binding before continuing.
+Deployment requires Node.js 22.19.0 or later and checks that any supplied Secrets file is readable before invoking the deployment client. Each state file is replaced atomically. Wrangler updates a temporary copy during provisioning, and the CLI saves each new binding before continuing.
 
-Before provisioning or migrating, the CLI checks the Worker if ownership is missing and discovers any D1 and R2 resources missing from local state. It repeats the Worker check immediately before deployment if ownership is still missing. Only Wrangler error code `10007` establishes that a Worker is absent.
+Before provisioning or migrating, the CLI checks the Worker if ownership is missing and discovers any D1 and R2 resources missing from local state. It repeats the Worker check immediately before deployment if ownership is still missing. Wrangler requires error code `10007` for an absent Worker. Cloudflare CLI requires an API 404 with a single error code of `10007` or `10090`.
 
-If ownership state is absent and a deterministic resource name already exists, deployment stops. Existing resources are adopted only when the user reruns with `--adopt-existing` after verifying the active account and resources. More than one matching D1 database is always an error. Conflicting account IDs in configuration, deployment state, and the environment are rejected; access to the selected account is verified by the targeted Wrangler operations rather than requiring account-list permission.
+If ownership state is absent and a deterministic resource name already exists, deployment stops. Existing resources are adopted only when the user reruns with `--adopt-existing` after verifying the active account and resources. More than one matching D1 database is always an error. Conflicting account IDs in configuration, deployment state, and the environment are rejected; access to the selected account is verified by the targeted operations of the selected CLI rather than requiring account-list permission.
 
-R2 resource discovery invokes the pinned Wrangler bucket-list command with the resolved account explicitly set, parses its labelled metadata output, and matches the configured name without requesting bucket analytics. Failed or malformed discovery stops deployment before bucket creation or Worker deployment.
+By default, R2 resource discovery invokes the pinned Wrangler bucket-list command with the resolved account explicitly set, parses its labelled metadata output, and matches the configured name without requesting bucket analytics. Failed or malformed discovery stops deployment before bucket creation or Worker deployment.
+
+The optional `--cli cf` client uses Cloudflare CLI 1.2.0 throughout deployment. The selected account is passed explicitly to resource commands. D1 pages and R2 cursors are followed when needed for exact name matching. Created IDs are recorded in the same files as Wrangler deployments. The temporary Build Output contains the bundled Worker, its source map, configuration and resource bindings. A Secrets file is passed separately. Automatic provisioning is disabled during upload.
 
 Every packaged SQL migration is copied into deployment state. Pending migrations run before the new Worker is deployed. Migrations are append-only and use expand/contract changes so the previous Worker remains compatible if migration succeeds but deployment fails. Both migration and deployment failures stop the command and are safe to retry.
 

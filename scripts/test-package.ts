@@ -1,4 +1,6 @@
-import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { promisify } from "node:util";
+import { execFile, spawn } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -83,6 +85,56 @@ try {
   await command(process.execPath, [join(installedPackage, "dist", "cli.js"), "--help"], {
     cwd: projectDirectory,
   });
+
+  // Exercise the packaged chunks and pinned cf executable without touching a live account.
+  const accountId = "0123456789abcdef0123456789abcdef";
+  const requests: string[] = [];
+  const server = createServer((request, response) => {
+    requests.push(request.method + " " + request.url);
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ success: true, result: [], errors: [], messages: [] }));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing local API address");
+    const url = "http://127.0.0.1:" + address.port;
+    await writeFile(
+      join(projectDirectory, "pkgflare.config.ts"),
+      "export default " +
+        JSON.stringify({
+          name: "pkgflare-package-test",
+          accountId,
+          scopes: ["@acme"],
+          auth: { provider: "secrets", tokens: [{ binding: "READ_TOKEN", permissions: ["read"] }] },
+        }),
+    );
+    const failure = await promisify(execFile)(
+      process.execPath,
+      [join(installedPackage, "dist", "cli.js"), "deploy", "--cli", "cf"],
+      {
+        cwd: projectDirectory,
+        env: {
+          ...process.env,
+          CLOUDFLARE_API_TOKEN: "test-token",
+          CLOUDFLARE_ACCOUNT_ID: accountId,
+          CLOUDFLARE_API_BASE_URL: url,
+          CF_API_BASE_URL: url,
+        },
+      },
+    ).then(
+      () => "",
+      (error: { stderr: string }) => error.stderr,
+    );
+    if (
+      !failure.includes("Worker already exists") ||
+      requests.length !== 1 ||
+      requests[0] !== `GET /accounts/${accountId}/workers/workers/pkgflare-package-test/versions`
+    )
+      throw new Error("Packaged cf client did not stop at the existing Worker");
+  } finally {
+    await new Promise<void>((done) => server.close(() => done()));
+  }
 
   const wranglerConfig = join(projectDirectory, "wrangler.json");
   await writeFile(

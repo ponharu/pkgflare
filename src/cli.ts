@@ -26,7 +26,7 @@ function parseOptions<T extends ParseArgsOptionsConfig>(args: string[], options:
 
 function help(): void {
   process.stdout.write(
-    `pkgflare\n\nUsage:\n  pkgflare deploy [--config <path>] [--secrets-file <path>] [--adopt-existing]\n  pkgflare auth github --audience <audience>\n  pkgflare init\n  pkgflare token generate\n`,
+    `pkgflare\n\nUsage:\n  pkgflare deploy [--cli wrangler|cf] [--config <path>] [--secrets-file <path>] [--adopt-existing]\n  pkgflare auth github --audience <audience>\n  pkgflare init\n  pkgflare token generate\n`,
   );
 }
 
@@ -53,21 +53,25 @@ async function main(arguments_: string[]): Promise<void> {
   }
   if (command === "deploy") {
     const options = parseOptions(arguments_.slice(1), {
+      cli: { type: "string" },
       config: { type: "string" },
       "secrets-file": { type: "string" },
       "adopt-existing": { type: "boolean" },
     });
     if (options.help) return help();
+    const cli = options.cli ?? "wrangler";
+    if (cli !== "wrangler" && cli !== "cf") throw new Error("--cli must be wrangler or cf");
     const configFile = options.config;
     const secretsFile = options["secrets-file"];
     const adoptExisting = options["adopt-existing"] ?? false;
     const result = await deploy({
+      cli,
       cwd: process.cwd(),
       ...(configFile === undefined ? {} : { configFile }),
       ...(secretsFile === undefined ? {} : { secretsFile }),
       adoptExisting,
     });
-    process.stdout.write(deploymentSummary(result, process.cwd()));
+    process.stdout.write(deploymentSummary(result, process.cwd(), cli));
     return;
   }
   if (command === "init") {
