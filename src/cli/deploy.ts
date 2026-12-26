@@ -1,7 +1,20 @@
-import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import {
+  access,
+  constants,
+  copyFile,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
+import { lt } from "semver";
 import type { NormalizedConfig } from "../config.js";
 import { loadConfig } from "./config-loader.js";
 import { createWranglerRunner, type WranglerRunner } from "./runner.js";
@@ -35,21 +48,6 @@ interface WranglerState {
   vars: { PKGFLARE_CONFIG: string };
   d1_databases: D1Binding[];
   r2_buckets: R2Binding[];
-}
-
-interface D1ListEntry {
-  name?: unknown;
-  uuid?: unknown;
-}
-
-interface WhoamiResult {
-  loggedIn?: unknown;
-  accounts?: unknown;
-}
-
-interface AccountEntry {
-  id: string;
-  name?: string;
 }
 
 interface OwnershipState {
@@ -123,8 +121,22 @@ async function readState(
   return state;
 }
 
-async function writeState(path: string, state: WranglerState): Promise<void> {
-  await writeFile(path, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+async function withTemporaryJson<T>(
+  path: string,
+  value: WranglerState | OwnershipState,
+  action: (temporary: string) => Promise<T>,
+): Promise<T> {
+  const temporary = join(dirname(path), `.pkgflare-${randomUUID()}.json`);
+  try {
+    await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { flag: "wx" });
+    return await action(temporary);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+function writeState(path: string, state: WranglerState | OwnershipState): Promise<void> {
+  return withTemporaryJson(path, state, (temporary) => rename(temporary, path));
 }
 
 async function readWorkerOwnership(
@@ -152,7 +164,7 @@ async function writeWorkerOwnership(
   accountId: string,
 ): Promise<void> {
   const ownership: OwnershipState = { account_id: accountId, worker_name: workerName };
-  await writeFile(path, `${JSON.stringify(ownership, null, 2)}\n`, "utf8");
+  await writeState(path, ownership);
 }
 
 async function copyRuntimeFiles(stateDirectory: string, root: string): Promise<void> {
@@ -193,20 +205,30 @@ async function recoverD1(
   configArgs: readonly string[],
 ): Promise<D1Binding | null> {
   const result = await runner(["d1", "list", "--json", ...configArgs], { silent: true });
-  const entries = JSON.parse(result.stdout) as D1ListEntry[];
-  const matches = entries.filter(
-    (entry) => entry.name === databaseName && typeof entry.uuid === "string",
-  );
+  const entries: unknown = JSON.parse(result.stdout);
+  if (!Array.isArray(entries)) throw new Error("Wrangler returned invalid D1 database information");
+  const matches = entries.filter((entry) => {
+    if (typeof entry?.name !== "string" || entry.name.trim() === "") {
+      throw new Error("Wrangler returned invalid D1 database information");
+    }
+    if (entry.name === databaseName) return true;
+    if (typeof entry.uuid !== "string" || entry.uuid.trim() === "") {
+      throw new Error("Wrangler returned invalid D1 database information");
+    }
+    return false;
+  });
   if (matches.length > 1) throw new Error(`multiple D1 databases are named ${databaseName}`);
-  const match = matches[0];
-  return match === undefined
-    ? null
-    : {
-        binding: d1Binding,
-        database_name: databaseName,
-        database_id: match.uuid as string,
-        migrations_dir: "migrations",
-      };
+  const match: { uuid?: unknown } | undefined = matches[0];
+  if (match === undefined) return null;
+  if (typeof match.uuid !== "string" || match.uuid.trim() === "") {
+    throw new Error(`Wrangler returned an invalid ID for the ${databaseName} D1 database`);
+  }
+  return {
+    binding: d1Binding,
+    database_name: databaseName,
+    database_id: match.uuid,
+    migrations_dir: "migrations",
+  };
 }
 
 async function recoverR2(
@@ -240,28 +262,28 @@ async function recoverR2(
   return names.includes(bucketName) ? { binding: r2Binding, bucket_name: bucketName } : null;
 }
 
-function accountsFromWhoami(value: unknown): AccountEntry[] {
-  if (typeof value !== "object" || value === null)
+function accountsFromWhoami(value: unknown): string[] {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("loggedIn" in value) ||
+    value.loggedIn !== true ||
+    !("accounts" in value) ||
+    !Array.isArray(value.accounts)
+  ) {
     throw new Error("Wrangler returned invalid account information");
-  const accounts = (value as WhoamiResult).accounts;
-  if (!Array.isArray(accounts)) throw new Error("Wrangler returned invalid account information");
-  return accounts.flatMap((account) => {
+  }
+  return value.accounts.map((account: unknown) => {
     if (
       typeof account !== "object" ||
       account === null ||
       !("id" in account) ||
-      typeof account.id !== "string"
+      typeof account.id !== "string" ||
+      !/^[a-f0-9]{32}$/u.test(account.id)
     ) {
-      return [];
+      throw new Error("Wrangler returned invalid account information");
     }
-    return [
-      {
-        id: account.id,
-        ...(typeof (account as { name?: unknown }).name === "string"
-          ? { name: (account as { name: string }).name }
-          : {}),
-      },
-    ];
+    return account.id;
   });
 }
 
@@ -272,13 +294,13 @@ async function resolveAccountId(
   if (configuredAccountId !== undefined) return configuredAccountId;
   const result = await runner(["whoami", "--json"], { silent: true });
   const accounts = accountsFromWhoami(JSON.parse(result.stdout) as unknown);
-  if (accounts.length !== 1) {
+  if (accounts.length > 1) {
     throw new Error("accountId is required when Wrangler credentials can access multiple accounts");
   }
   const account = accounts[0];
   if (account === undefined)
     throw new Error("Wrangler credentials do not provide a Cloudflare account");
-  return account.id;
+  return account;
 }
 
 async function workerExists(
@@ -291,7 +313,7 @@ async function workerExists(
     allowFailure: true,
   });
   if (result.exitCode === 0) return true;
-  if (/not found|does not exist|10007/i.test(result.stderr)) return false;
+  if (/\[code: 10007\]/u.test(stripVTControlCharacters(result.stderr))) return false;
   throw new Error(`unable to inspect the ${workerName} Worker with the current credentials`);
 }
 
@@ -335,53 +357,51 @@ async function ensureResources(
     throw new Error(`${r2Binding} must reference the ${r2Name} R2 bucket`);
   }
 
-  if (configuredD1.length === 0) {
-    const recovered = await recoverD1(runner, d1Name, configArgs);
-    if (recovered !== null) {
-      if (!adoptExisting) {
-        throw new Error(
-          `the ${d1Name} D1 database already exists; verify it, then rerun with --adopt-existing`,
-        );
-      }
-      state.d1_databases.push(recovered);
-      await writeState(stateFile, state);
-    } else {
-      await runner([
-        "d1",
-        "create",
-        d1Name,
-        "--binding",
-        d1Binding,
-        "--update-config",
-        ...configArgs,
-      ]);
-      state = JSON.parse(await readFile(stateFile, "utf8")) as WranglerState;
-    }
+  const recoveredD1 = selectedD1 === undefined ? await recoverD1(runner, d1Name, configArgs) : null;
+  if (recoveredD1 && !adoptExisting) {
+    throw new Error(
+      `the ${d1Name} D1 database already exists; verify it, then rerun with --adopt-existing`,
+    );
+  }
+  const recoveredR2 = selectedR2 === undefined ? await recoverR2(runner, r2Name, accountId) : null;
+  if (recoveredR2 && !adoptExisting) {
+    throw new Error(
+      `the ${r2Name} R2 bucket already exists; verify it, then rerun with --adopt-existing`,
+    );
   }
 
-  if (configuredR2.length === 0) {
-    const recovered = await recoverR2(runner, r2Name, accountId);
-    if (recovered !== null) {
-      if (!adoptExisting) {
-        throw new Error(
-          `the ${r2Name} R2 bucket already exists; verify it, then rerun with --adopt-existing`,
-        );
-      }
-      state.r2_buckets.push(recovered);
-      await writeState(stateFile, state);
-    } else {
-      await runner([
-        "r2",
-        "bucket",
-        "create",
-        r2Name,
-        "--binding",
-        r2Binding,
-        "--update-config",
-        ...configArgs,
-      ]);
-      state = JSON.parse(await readFile(stateFile, "utf8")) as WranglerState;
+  // Wrangler edits its config in place. Import only the requested binding from a disposable copy.
+  async function createResource(args: string[]): Promise<WranglerState> {
+    return withTemporaryJson(stateFile, state, async (temporary) => {
+      await runner([...args, "--update-config", ...configArguments(temporary, cwd)]);
+      return JSON.parse(await readFile(temporary, "utf8")) as WranglerState;
+    });
+  }
+
+  if (selectedD1 === undefined) {
+    const database =
+      recoveredD1 ??
+      (await createResource(["d1", "create", d1Name, "--binding", d1Binding])).d1_databases.find(
+        (entry) => entry.binding === d1Binding,
+      );
+    if (
+      database?.database_name !== d1Name ||
+      typeof database.database_id !== "string" ||
+      database.database_id.trim() === ""
+    ) {
+      throw new Error("Wrangler returned an invalid D1 binding");
     }
+    state.d1_databases.push(database);
+    await writeState(stateFile, state);
+  }
+  if (selectedR2 === undefined) {
+    const bucket =
+      recoveredR2 ??
+      (
+        await createResource(["r2", "bucket", "create", r2Name, "--binding", r2Binding])
+      ).r2_buckets.find((entry) => entry.binding === r2Binding);
+    if (bucket?.bucket_name !== r2Name) throw new Error("Wrangler returned an invalid R2 binding");
+    state.r2_buckets.push(bucket);
   }
 
   state.d1_databases = state.d1_databases.map((database) =>
@@ -397,7 +417,16 @@ function deploymentUrl(output: string, config: NormalizedConfig): string | null 
 }
 
 export async function deploy(options: DeployOptions): Promise<DeployResult> {
+  if (lt(process.versions.node, "22.19.0")) {
+    throw new Error("pkgflare deploy requires Node.js 22.19.0 or later");
+  }
   const cwd = resolve(options.cwd);
+  if (options.secretsFile !== undefined) {
+    const path = resolve(cwd, options.secretsFile);
+    if ((await stat(path)).isDirectory())
+      throw new Error("--secrets-file cannot point to a directory");
+    await access(path, constants.R_OK);
+  }
   const config = await loadConfig(cwd, options.configFile);
   const stateDirectory = join(cwd, stateDirectoryName);
   const stateFile = join(stateDirectory, stateFileName);
@@ -421,20 +450,15 @@ export async function deploy(options: DeployOptions): Promise<DeployResult> {
   await writeState(stateFile, state);
   await copyRuntimeFiles(stateDirectory, options.assetsDirectory ?? packageRoot());
 
-  state = await ensureResources(
-    state,
-    stateFile,
-    cwd,
-    runner,
-    options.adoptExisting ?? false,
-    accountId,
-  );
   const configArgs = configArguments(stateFile, cwd);
+  const adoptExisting = options.adoptExisting ?? false;
+  if (!ownsWorker) await verifyWorkerOwnership(state.name, configArgs, runner, adoptExisting);
+  state = await ensureResources(state, stateFile, cwd, runner, adoptExisting, accountId);
   await runner(["d1", "migrations", "apply", d1Binding, "--remote", ...configArgs]);
 
   const adoptedWorker = ownsWorker
     ? false
-    : await verifyWorkerOwnership(state.name, configArgs, runner, options.adoptExisting ?? false);
+    : await verifyWorkerOwnership(state.name, configArgs, runner, adoptExisting);
   if (adoptedWorker) await writeWorkerOwnership(ownershipFile, state.name, accountId);
 
   const deployArguments = ["deploy", "--no-bundle", ...configArgs];

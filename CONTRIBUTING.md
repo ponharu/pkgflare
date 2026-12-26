@@ -4,7 +4,7 @@ Bug reports, documentation improvements, and focused pull requests are welcome. 
 
 ## Local setup
 
-Install Node.js 22 or later and the Bun version declared in `package.json`, then run:
+Install Node.js 22.19.0 or later and the Bun version declared in `package.json`, then run:
 
 ```sh
 bun install --frozen-lockfile
