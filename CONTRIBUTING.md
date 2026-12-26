@@ -53,4 +53,6 @@ The release job uses GitHub-hosted runners, Node.js 24, and the locked semantic-
 
 Runtime dependencies use exact versions. Root `overrides` keep older development-tool dependencies on patched versions, but overrides are not inherited by consumers of the published package. Package verification installs the published archive in a fresh project and checks CLI startup and Worker bundling.
 
-Renovate keeps routine updates behind the release-age gate and creates security-update PRs without that delay or dependency-dashboard approval. Dependency updates require successful checks and a manual merge.
+Renovate groups minor and patch updates after seven days. GitHub merges these PRs and weekly lockfile maintenance PRs once required checks pass. Bun applies a seven-day minimum age when resolving new dependencies.
+
+Major updates wait seven days and request review without prior dashboard approval. Security alerts request review immediately. Both require a manual merge. If Bun blocks a new security fix, check the lockfile and resolve the installation error before merging.
