@@ -13,20 +13,12 @@ interface RunOptions {
   readonly env?: NodeJS.ProcessEnv;
 }
 
-interface PackageWithBin {
-  readonly bin: Record<string, string>;
-}
-
 type Client = readonly [name: string, executable: string, prefix: readonly string[]];
 
 const require = createRequire(import.meta.url);
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const wrangler = join(dirname(require.resolve("wrangler/package.json")), "bin", "wrangler.js");
-const pnpmPackagePath = require.resolve("pnpm");
-const pnpmPackage = JSON.parse(await readFile(pnpmPackagePath, "utf8")) as PackageWithBin;
-const pnpmBin = pnpmPackage.bin.pnpm;
-if (pnpmBin === undefined) throw new Error("pnpm package does not declare its executable");
-const pnpm = join(dirname(pnpmPackagePath), pnpmBin);
+const pnpm = require.resolve("pnpm/bin/pnpm.mjs");
 const yarn = require.resolve("yarn/bin/yarn.js");
 
 function run(
@@ -268,7 +260,10 @@ try {
     env: readEnvironment,
     capture: true,
   });
-  if ((JSON.parse(viewedVersion) as unknown) !== "1.0.0") {
+  // npm can return a scalar or a one-element array for a single field.
+  const parsedVersion: unknown = JSON.parse(viewedVersion);
+  const versions = Array.isArray(parsedVersion) ? parsedVersion : [parsedVersion];
+  if (versions.length !== 1 || versions[0] !== "1.0.0") {
     throw new Error("npm view returned the wrong version");
   }
 
