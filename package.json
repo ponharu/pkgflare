@@ -61,11 +61,11 @@
   },
   "dependencies": {
     "@cloudflare/build-output-utils": "1.0.5",
-    "cf": "1.2.0",
+    "cf": "1.4.0",
     "jiti": "2.7.0",
     "jose": "6.3.1",
     "semver": "7.8.6",
-    "wrangler": "4.176.1"
+    "wrangler": "4.177.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.23.0",
@@ -80,7 +80,7 @@
     "@vitest/coverage-v8": "^4.1.12",
     "conventional-changelog-conventionalcommits": "10.4.3",
     "lefthook": "^2.1.10",
-    "oxfmt": "^0.83.0",
+    "oxfmt": "^0.84.0",
     "oxlint": "^1.79.0",
     "oxlint-tsgolint": "^7.0.2001",
     "pnpm": "^12.0.0",
