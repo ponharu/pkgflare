@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import packageJson from "../../package.json";
 import { afterEach, expect, it, vi } from "vitest";
 import { cfAccount, cfClient } from "../../src/cli/cf.js";
 import { deploy } from "../../src/cli/deploy.js";
@@ -102,7 +103,9 @@ it("runs pinned cf discovery, provisioning and a prebuilt dry run against local 
     );
     await writeFile(join(local, "wrong.js"), "process.exit(42)");
     const cf = createCfRunner(cwd);
-    expect((await cf(["--version"], { silent: true })).stdout.trim()).toBe("1.2.0");
+    expect((await cf(["--version"], { silent: true })).stdout.trim()).toBe(
+      packageJson.dependencies.cf,
+    );
     const runner: CommandRunner = async (args, options) => {
       expect(options?.env?.CLOUDFLARE_ACCOUNT_ID).toBe(account);
       if (args[1] === "migrations") {
