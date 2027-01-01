@@ -44,3 +44,13 @@ jobs:
 
       - name: Verify installed package and Worker bundle
         run: bun run test:package
+
+      - name: Set up Node.js 22 for runtime compatibility
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Smoke test the built CLI and library on Node.js 22
+        run: |
+          node dist/cli.js --help
+          node --input-type=module -e 'import { defineConfig } from "@ponharu/pkgflare"'
