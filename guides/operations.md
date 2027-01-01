@@ -34,7 +34,7 @@ Without `hostname`, use the `workers.dev` URL printed by deploy. The account mus
 
 ## Deploy with Cloudflare CLI
 
-Both `--cli cf` and `--cli wrangler` are supported. Wrangler remains the default. For Cloudflare CLI 1.2.0, authenticate with `npx cf@1.2.0 auth login` or provide `CLOUDFLARE_API_TOKEN`. Set `accountId` in the registry configuration when account discovery is unavailable or ambiguous. The packaged client runs non-interactively and uses the selected account for every resource operation.
+Both `--cli cf` and `--cli wrangler` are supported. Wrangler remains the default. For Cloudflare CLI 1.4.0, authenticate with `npx cf@1.4.0 auth login` or provide `CLOUDFLARE_API_TOKEN`. Set `accountId` in the registry configuration when account discovery is unavailable or ambiguous. The packaged client runs non-interactively and uses the selected account for every resource operation.
 
 For a registry using Secret tokens, prepare the untracked [Secrets file](#ci-deployment-and-updates) described below. Supply it on the initial deployment. For GitHub OIDC alone, omit the file.
 
